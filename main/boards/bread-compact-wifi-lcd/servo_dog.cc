@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "board.h"
+#include "display/display.h"   // SetEmotion 需要 Display 完整定义（board.h 只有前向声明）
 #include "mcp_server.h"
 
 #define TAG "ServoDog"
