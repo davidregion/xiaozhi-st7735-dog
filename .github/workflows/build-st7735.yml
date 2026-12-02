@@ -1,0 +1,35 @@
+name: Build ST7735 Chinese firmware
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build bread-compact-wifi-lcd (ST7735 128x160, zh-CN)
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v6.1
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Build firmware
+        shell: bash
+        run: |
+          source "$IDF_PATH/export.sh"
+          idf.py --version
+          python scripts/build.py bread-compact-wifi-lcd \
+            --name bread-compact-wifi-lcd \
+            --language zh-CN \
+            --wake-word nihaoxiaozhi
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: xiaozhi_ST7735_128x160_nihaoxiaozhi
+          path: build/merged-binary.bin
+          if-no-files-found: error
