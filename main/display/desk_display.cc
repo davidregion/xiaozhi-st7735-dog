@@ -19,6 +19,21 @@
 
 #define TAG "DeskDisplay"
 
+// 七段数码管段码：bit0=a(上) bit1=b(右上) bit2=c(右下) bit3=d(下)
+//                 bit4=e(左下) bit5=f(左上) bit6=g(中)
+static const uint8_t kSevenSegDigits[10] = {
+    0x3F,  // 0: abcdef
+    0x06,  // 1: bc
+    0x5B,  // 2: abdeg
+    0x4F,  // 3: abcdg
+    0x66,  // 4: bcfg
+    0x6D,  // 5: acdfg
+    0x7D,  // 6: acdefg
+    0x07,  // 7: abc
+    0x7F,  // 8: abcdefg
+    0x6F,  // 9: abcdfg
+};
+
 // ---------- 共享状态 ----------
 DeskWeather& GetDeskWeather() {
     static DeskWeather w;
@@ -174,40 +189,110 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_obj_clear_flag(face_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_align(face_, LV_ALIGN_CENTER, 0, 0);
 
-    // 大号时钟：HH:MM:SS，秒级跳动。
-    // 字体不显式缓存：继承 screen 的当前主题字体。assets 刷新主题会重建字体对象，
-    // 若 label 绑定旧 font_ 指针，刷新时会变成野指针并在 lv_font_get_glyph_width 崩溃。
-    time_label_ = lv_label_create(face_);
-    // 黑色字体 + 浅色圆角衬底：桌显底色是深蓝紫，纯黑字会看不见，
-    // 故给时间单独铺一层浅色底，保证黑字清晰可读。
-    lv_obj_set_style_text_color(time_label_, lv_color_black(), 0);
-    lv_obj_set_style_bg_color(time_label_, lv_color_hex(0xF2F4F8), 0);
-    lv_obj_set_style_bg_opa(time_label_, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(time_label_, 8, 0);
-    lv_obj_set_style_pad_left(time_label_, 8, 0);
-    lv_obj_set_style_pad_right(time_label_, 8, 0);
-    lv_obj_set_style_pad_top(time_label_, 2, 0);
-    lv_obj_set_style_pad_bottom(time_label_, 2, 0);
-    lv_label_set_text(time_label_, "--:--:--");
-    lv_obj_align(time_label_, LV_ALIGN_TOP_MID, 0, height_ / 10);
+    // 大号时钟：七段数码管风格 HH:MM:SS，绿色。
+    // 用矩形拼段而非字体：字号不受 assets 主题字体限制，也不会有字体指针野指针风险。
+    // 横屏 160x128：6 位数字，每位宽 16px、高 26px，段厚 3px；冒号 2 个方块。
+    // 布局从上到下：日期 → 时分秒 → 天气 → 闹钟状态。
+    time_label_ = lv_obj_create(face_);
+    lv_obj_remove_style_all(time_label_);
+    lv_obj_set_size(time_label_, 128, 26);
+    lv_obj_clear_flag(time_label_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(time_label_, LV_ALIGN_CENTER, 0, 0);  // 时分秒放在屏幕正中间
 
-    // 日期 + 星期
+    const lv_color_t seg_color = lv_color_hex(0x5CFF9D);  // 荧光绿
+    const int digit_w = 16, digit_h = 26, seg_t = 3;
+    // 数字起点 x：6 位数字 + 2 个冒号，均匀排布占约 126px
+    // 布局: [d][d] : [d][d] : [d][d]，数字间距 2px、冒号占位 10px
+    int digit_x[6];
+    int x = 0;
+    for (int d = 0; d < 6; ++d) {
+        digit_x[d] = x;
+        x += digit_w;
+        if (d == 1 || d == 3) {  // 后面是冒号
+            x += 11;
+        } else {
+            x += 2;
+        }
+    }
+    for (int d = 0; d < 6; ++d) {
+        const int bx = digit_x[d];
+        // 段的相对坐标：a上 b右上 c右下 d下 e左下 f左上 g中
+        const int sx[7] = {seg_t, digit_w - seg_t, digit_w - seg_t, seg_t,
+                           0,     0,               seg_t};
+        const int sy[7] = {0,     seg_t,           digit_h / 2 + seg_t / 2, digit_h - seg_t,
+                           digit_h / 2 + seg_t / 2, seg_t, digit_h / 2 - seg_t / 2};
+        const int sw[7] = {digit_w - 2 * seg_t, seg_t, seg_t, digit_w - 2 * seg_t,
+                           seg_t, seg_t, digit_w - 2 * seg_t};
+        const int sh[7] = {seg_t, digit_h / 2 - seg_t, digit_h / 2 - seg_t, seg_t,
+                           digit_h / 2 - seg_t, digit_h / 2 - seg_t, seg_t};
+        for (int s = 0; s < 7; ++s) {
+            lv_obj_t* seg = lv_obj_create(time_label_);
+            lv_obj_remove_style_all(seg);
+            lv_obj_set_size(seg, sw[s], sh[s]);
+            lv_obj_set_pos(seg, bx + sx[s], sy[s]);
+            lv_obj_set_style_bg_color(seg, seg_color, 0);
+            lv_obj_set_style_bg_opa(seg, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(seg, 1, 0);
+            seg_[d][s] = seg;
+        }
+    }
+    // 冒号：HH:MM:SS 中两个冒号，各 2 个方块
+    for (int c = 0; c < 2; ++c) {
+        int cx = digit_x[c * 2 + 1] + digit_w + 3;
+        colon_[c] = lv_obj_create(time_label_);
+        lv_obj_remove_style_all(colon_[c]);
+        lv_obj_set_size(colon_[c], 3, 3);
+        lv_obj_set_pos(colon_[c], cx, digit_h / 2 - 5);
+        lv_obj_set_style_bg_color(colon_[c], seg_color, 0);
+        lv_obj_set_style_bg_opa(colon_[c], LV_OPA_COVER, 0);
+        lv_obj_t* dot2 = lv_obj_create(time_label_);
+        lv_obj_remove_style_all(dot2);
+        lv_obj_set_size(dot2, 3, 3);
+        lv_obj_set_pos(dot2, cx, digit_h / 2 + 2);
+        lv_obj_set_style_bg_color(dot2, seg_color, 0);
+        lv_obj_set_style_bg_opa(dot2, LV_OPA_COVER, 0);
+    }
+
+    // 日期 + 星期：放到时钟上方（浅灰蓝，不再是白色标题）
     date_label_ = lv_label_create(face_);
-    lv_obj_set_style_text_color(date_label_, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_color(date_label_, lv_color_hex(0xC8D4E8), 0);
     lv_label_set_text(date_label_, "----");
-    lv_obj_align(date_label_, LV_ALIGN_TOP_MID, 0, height_ / 3);
+    lv_obj_align(date_label_, LV_ALIGN_TOP_MID, 0, 10);
 
-    // 天气：温度 + 天气 + 湿度
+    // 天气：温度 + 天气 + 湿度（时钟下方，再往下一些）
     weather_label_ = lv_label_create(face_);
     lv_obj_set_style_text_color(weather_label_, lv_color_hex(0xFF7BAC), 0);
     lv_label_set_text(weather_label_, "天气获取中...");
-    lv_obj_align(weather_label_, LV_ALIGN_TOP_MID, 0, height_ / 2);
+    lv_obj_align(weather_label_, LV_ALIGN_TOP_MID, 0, 84);  // 紧贴时钟下方
 
-    // 闹钟状态（底部）
+    // 闹钟状态（底部）：自绘 ⏰ 时钟图标 + 文本（纯矩形+圆，不依赖字体/图片资源）
+    alarm_icon_ = lv_obj_create(face_);
+    lv_obj_remove_style_all(alarm_icon_);
+    lv_obj_set_size(alarm_icon_, 12, 12);
+    lv_obj_set_style_radius(alarm_icon_, 6, 0);                       // 表盘圆
+    lv_obj_set_style_bg_opa(alarm_icon_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(alarm_icon_, lv_color_hex(0xFFC94A), 0);  // 金黄
+    lv_obj_set_style_border_width(alarm_icon_, 2, 0);
+    lv_obj_align(alarm_icon_, LV_ALIGN_BOTTOM_LEFT, 12, -8);
+    {  // 时针（向上）+ 分针（向右），拼出 ⏰ 的指针
+        lv_obj_t* hour_hand = lv_obj_create(alarm_icon_);
+        lv_obj_remove_style_all(hour_hand);
+        lv_obj_set_size(hour_hand, 2, 4);
+        lv_obj_set_pos(hour_hand, 5, 2);
+        lv_obj_set_style_bg_color(hour_hand, lv_color_hex(0xFFC94A), 0);
+        lv_obj_set_style_bg_opa(hour_hand, LV_OPA_COVER, 0);
+        lv_obj_t* min_hand = lv_obj_create(alarm_icon_);
+        lv_obj_remove_style_all(min_hand);
+        lv_obj_set_size(min_hand, 4, 2);
+        lv_obj_set_pos(min_hand, 5, 5);
+        lv_obj_set_style_bg_color(min_hand, lv_color_hex(0xFFC94A), 0);
+        lv_obj_set_style_bg_opa(min_hand, LV_OPA_COVER, 0);
+    }
+
     alarm_label_ = lv_label_create(face_);
     lv_obj_set_style_text_color(alarm_label_, lv_color_hex(0xB0A8E0), 0);
     lv_label_set_text(alarm_label_, "");
-    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_MID, 0, -height_ / 12);
+    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 30, -8);
 
     timer_ = lv_timer_create(TimerCb, 1000, this);
     Update();
@@ -239,11 +324,31 @@ void DeskDisplay::TimerCb(lv_timer_t* timer) {
     }
 }
 
+void DeskDisplay::SetDigit(int pos, int digit) {
+    if (pos < 0 || pos >= 6) return;
+    uint8_t mask = (digit >= 0 && digit <= 9) ? kSevenSegDigits[digit] : 0;
+    for (int s = 0; s < 7; ++s) {
+        if (mask & (1 << s)) {
+            lv_obj_remove_flag(seg_[pos][s], LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(seg_[pos][s], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+void DeskDisplay::DrawClock(int hour, int minute, int second) {
+    SetDigit(0, hour / 10);
+    SetDigit(1, hour % 10);
+    SetDigit(2, minute / 10);
+    SetDigit(3, minute % 10);
+    SetDigit(4, second / 10);
+    SetDigit(5, second % 10);
+}
+
 void DeskDisplay::Update() {
     // 时间：复用闹钟模块的"当前北京时间"，自己分解出秒。
     uint64_t epoch = AlarmClock::GetInstance().NowEpochSec();
 
-    char time_buf[32];
     char date_buf[48];
     if (epoch > 0) {
         // epoch 已是北京时间刻度：ota.cc 对表时把 +8h 加进了系统时间，
@@ -251,16 +356,14 @@ void DeskDisplay::Update() {
         time_t t = static_cast<time_t>(epoch);
         struct tm tm_buf;
         gmtime_r(&t, &tm_buf);
-        snprintf(time_buf, sizeof(time_buf), "%02d:%02d:%02d", tm_buf.tm_hour, tm_buf.tm_min,
-                 tm_buf.tm_sec);
+        DrawClock(tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec);
         static const char* wd[7] = {"日", "一", "二", "三", "四", "五", "六"};
         snprintf(date_buf, sizeof(date_buf), "%04d-%02d-%02d 周%s", tm_buf.tm_year + 1900,
                  tm_buf.tm_mon + 1, tm_buf.tm_mday, wd[tm_buf.tm_wday]);
     } else {
-        snprintf(time_buf, sizeof(time_buf), "--:--:--");
+        DrawClock(-1, -1, -1);  // 全灭
         snprintf(date_buf, sizeof(date_buf), "时间同步中");
     }
-    lv_label_set_text(time_label_, time_buf);
     lv_label_set_text(date_label_, date_buf);
 
     // 天气
@@ -275,24 +378,16 @@ void DeskDisplay::Update() {
     }
     lv_label_set_text(weather_label_, weather_buf);
 
-    // 闹钟状态：显示已启用闹钟数与最近一个时间点。
+    // 闹钟状态：只统计/显示"未过期"的闹钟，过期的一次性闹钟不再计数。
     char alarm_buf[64];
-    auto alarms = AlarmClock::GetInstance().GetAlarms();
-    int enabled = 0;
     int next_h = -1, next_m = -1;
-    for (const auto& a : alarms) {
-        if (!a.enabled) continue;
-        enabled++;
-        if (next_h < 0 || a.hour < next_h || (a.hour == next_h && a.minute < next_m)) {
-            next_h = a.hour;
-            next_m = a.minute;
-        }
-    }
-    if (enabled > 0) {
-        snprintf(alarm_buf, sizeof(alarm_buf), "闹钟 %d 个 · 最近 %02d:%02d", enabled, next_h,
-                 next_m);
+    int active = AlarmClock::GetInstance().GetActiveAlarmSummary(next_h, next_m);
+    if (active > 0 && next_h >= 0) {
+        snprintf(alarm_buf, sizeof(alarm_buf), "%d 个 · 最近 %02d:%02d", active, next_h, next_m);
+        lv_obj_remove_flag(alarm_icon_, LV_OBJ_FLAG_HIDDEN);
     } else {
         snprintf(alarm_buf, sizeof(alarm_buf), "未设闹钟");
+        lv_obj_add_flag(alarm_icon_, LV_OBJ_FLAG_HIDDEN);
     }
     lv_label_set_text(alarm_label_, alarm_buf);
 }
