@@ -81,6 +81,17 @@ BigEyes::~BigEyes() {
     }
 }
 
+void BigEyes::SetVisible(bool visible) {
+    if (face_box_ == nullptr) {
+        return;
+    }
+    if (visible) {
+        lv_obj_remove_flag(face_box_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(face_box_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 bool BigEyes::SetEmotion(const char* emotion) {
     if (emotion == nullptr) {
         return false;
