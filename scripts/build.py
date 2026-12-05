@@ -83,42 +83,6 @@ def merge_bin(preview: bool = False) -> None:
     _run_idf("merge-bin", preview=preview)
 
 
-# 临时诊断：把用户设备崩溃的 backtrace 地址解析成函数名/源码行，输出到 Actions 日志。
-# 不影响固件产物，定位完成后可删除。
-def _dump_crash_backtrace_symbols() -> None:
-    elf = Path("build/xiaozhi.elf")
-    if not elf.exists():
-        print("[CRASH-SYM] ELF not found, skip")
-        return
-    addrs = [
-        "0x420d175d", "0x420d6642", "0x420d693c", "0x420dcdc8", "0x421a8c65",
-        "0x420c7a41", "0x420c7b48", "0x420c81bd", "0x420c81ec", "0x420c83d6",
-        "0x420c8b03", "0x420c8fda", "0x420c900b", "0x420c905b", "0x420ccb51",
-        "0x420d6b3c", "0x420bdad8",
-    ]
-    tool = None
-    for candidate in ("xtensa-esp32s3-elf-addr2line", "riscv32-esp-elf-addr2line"):
-        if subprocess.run(["sh", "-c", f"command -v {candidate}"],
-                          capture_output=True).returncode == 0:
-            tool = candidate
-            break
-    if tool is None:
-        print("[CRASH-SYM] addr2line not found, skip")
-        return
-    try:
-        out = subprocess.run(
-            [tool, "-e", str(elf), "-f", "-C", "-a", *addrs],
-            capture_output=True, text=True, timeout=60,
-        )
-        print("=== CRASH BACKTRACE SYMBOLS BEGIN ===")
-        print(out.stdout)
-        if out.stderr:
-            print(out.stderr)
-        print("=== CRASH BACKTRACE SYMBOLS END ===")
-    except Exception as exc:  # noqa: BLE001 - 诊断失败不应中断构建
-        print(f"[CRASH-SYM] failed: {exc}")
-
-
 def zip_bin(name: str, version: str) -> None:
     """Zip build/merged-binary.bin to releases/v{version}_{name}.zip"""
     out_dir = Path("releases")
@@ -1757,7 +1721,6 @@ def build_board(
         # merge-bin
         _emit_build_stage("packaging")
         merge_bin(preview)
-        _dump_crash_backtrace_symbols()
 
         if create_zip:
             zip_bin(final_name, project_version)
