@@ -178,7 +178,16 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     // 字体不显式缓存：继承 screen 的当前主题字体。assets 刷新主题会重建字体对象，
     // 若 label 绑定旧 font_ 指针，刷新时会变成野指针并在 lv_font_get_glyph_width 崩溃。
     time_label_ = lv_label_create(face_);
-    lv_obj_set_style_text_color(time_label_, lv_color_hex(0x26C6DA), 0);
+    // 黑色字体 + 浅色圆角衬底：桌显底色是深蓝紫，纯黑字会看不见，
+    // 故给时间单独铺一层浅色底，保证黑字清晰可读。
+    lv_obj_set_style_text_color(time_label_, lv_color_black(), 0);
+    lv_obj_set_style_bg_color(time_label_, lv_color_hex(0xF2F4F8), 0);
+    lv_obj_set_style_bg_opa(time_label_, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(time_label_, 8, 0);
+    lv_obj_set_style_pad_left(time_label_, 8, 0);
+    lv_obj_set_style_pad_right(time_label_, 8, 0);
+    lv_obj_set_style_pad_top(time_label_, 2, 0);
+    lv_obj_set_style_pad_bottom(time_label_, 2, 0);
     lv_label_set_text(time_label_, "--:--:--");
     lv_obj_align(time_label_, LV_ALIGN_TOP_MID, 0, height_ / 10);
 
