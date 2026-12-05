@@ -1,4 +1,5 @@
 #include "application.h"
+#include "alarm_clock.h"
 #include "assets.h"
 #include "assets/lang_config.h"
 #include "audio_codec.h"
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <ctime>
 
 #define TAG "Application"
 
@@ -300,6 +302,11 @@ void Application::Run() {
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
 
+            // 每秒检查闹钟（仅在空闲状态触发，避免打断对话）
+            if (GetDeviceState() == kDeviceStateIdle) {
+                AlarmClock::GetInstance().OnTick();
+            }
+
             // Print debug info every 10 seconds
             if (clock_ticks_ % 10 == 0) {
                 SystemInfo::PrintHeapStats();
@@ -365,6 +372,10 @@ void Application::HandleActivationDoneEvent() {
     SetDeviceState(kDeviceStateIdle);
 
     has_server_time_ = ota_->HasServerTime();
+    if (has_server_time_) {
+        // 把服务器同步的时间记录下来，供闹钟在掉电/未联网时兜底
+        AlarmClock::GetInstance().OnServerTimeSynced((uint64_t)time(nullptr));
+    }
 
     // Protocol start may have already raised MAIN_EVENT_ERROR. Do not replace
     // that alert with the "ready" UI/sound — the main loop can process both
