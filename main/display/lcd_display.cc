@@ -9,6 +9,7 @@
 #include <esp_log.h>
 #include <esp_lvgl_port.h>
 #include <esp_psram.h>
+#include <esp_timer.h>
 #include <material_symbols.h>
 #include <noto_emoji.h>
 #include <src/misc/cache/lv_cache.h>
@@ -324,6 +325,15 @@ MipiLcdDisplay::MipiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel
 LcdDisplay::~LcdDisplay() {
     SetPreviewImage(nullptr);
 
+    // Clean up idle timer before UI objects
+    if (idle_timer_ != nullptr) {
+        lv_timer_delete(idle_timer_);
+        idle_timer_ = nullptr;
+    }
+
+    // Clean up desk display (timer holds a pointer to this)
+    desk_display_.reset();
+
     // Clean up big eyes (timer holds a pointer to this, release before UI objects)
     big_eyes_.reset();
 
@@ -386,6 +396,40 @@ LcdDisplay::~LcdDisplay() {
 bool LcdDisplay::Lock(int timeout_ms) { return lvgl_port_lock(timeout_ms); }
 
 void LcdDisplay::Unlock() { lvgl_port_unlock(); }
+
+void LcdDisplay::ActivateEyes() {
+    // 切到表情界面：大眼睛可见、桌显隐藏。
+    big_eyes_active_ = true;
+    if (big_eyes_) big_eyes_->SetVisible(true);
+    if (desk_display_) desk_display_->SetVisible(false);
+    MarkDisplayActivity();
+}
+
+void LcdDisplay::ActivateDesk() {
+    // 切到桌面时钟：桌显可见、大眼睛隐藏。
+    big_eyes_active_ = false;
+    if (desk_display_) desk_display_->SetVisible(true);
+    if (big_eyes_) big_eyes_->SetVisible(false);
+    // 清掉字幕条，避免对话残留显示在桌显上。
+    if (chat_message_label_ != nullptr) lv_label_set_text(chat_message_label_, "");
+    if (bottom_bar_ != nullptr) lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void LcdDisplay::IdleTimerCb(lv_timer_t* timer) {
+    auto self = static_cast<LcdDisplay*>(lv_timer_get_user_data(timer));
+    if (self == nullptr || !self->big_eyes_active_) return;
+    // 说话时大眼睛要跟着动嘴，不算空闲；只有无音频活动且超过阈值才回桌显。
+    const int64_t last_us = g_big_eyes_audio_last_us.load();
+    const bool speaking = (esp_timer_get_time() - last_us) < 500000;
+    if (speaking) {
+        g_display_activity_ms.store(esp_timer_get_time() / 1000);
+        return;
+    }
+    const int64_t idle_ms = esp_timer_get_time() / 1000 - g_display_activity_ms.load();
+    if (idle_ms > static_cast<int64_t>(kIdleBackToDeskMs)) {
+        self->ActivateDesk();
+    }
+}
 
 void LcdDisplay::ShowEmotion() {
     // 大眼睛模式下，原 emoji 一律隐藏，避免和小脸重叠。
@@ -580,6 +624,11 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
                  role, content);
     }
     DisplayLockGuard lock(this);
+    // 对话有内容时切到表情界面，避免桌显盖住字幕；同时刷新活动时间。
+    if (content != nullptr && content[0] != '\0' && desk_display_ && !big_eyes_active_) {
+        ActivateEyes();
+    }
+    MarkDisplayActivity();
     if (content_ == nullptr) {
         if (setup_ui_called_) {
             ESP_LOGW(TAG,
@@ -946,6 +995,9 @@ void LcdDisplay::SetupUI() {
     /* Big eyes: animated face behind the status/subtitle layers */
     big_eyes_ = std::make_unique<BigEyes>(screen, width_, height_);
 
+    /* Desk display: default idle screen (clock + weather), above big eyes */
+    desk_display_ = std::make_unique<DeskDisplay>(screen, width_, height_, text_font);
+
     /* Bottom layer: emoji_box_ - centered display */
     emoji_box_ = lv_obj_create(screen);
     lv_obj_set_size(emoji_box_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -963,10 +1015,15 @@ void LcdDisplay::SetupUI() {
     lv_obj_center(emoji_image_);
     lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
 
-    // 开机即显示大眼睛，先藏掉原 emoji 避免首帧重叠。
-    big_eyes_active_ = true;
+    // 开机默认显示桌面时钟（用户要求：空闲时显示桌显，做动作才切表情）。
+    big_eyes_active_ = false;
+    big_eyes_->SetVisible(false);
+    if (desk_display_) desk_display_->SetVisible(true);
     lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(emoji_box_, LV_OBJ_FLAG_HIDDEN);
+
+    // 空闲超时定时器：表情界面无活动 12 秒后自动回桌显。
+    idle_timer_ = lv_timer_create(IdleTimerCb, 1000, this);
 
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);
@@ -1161,6 +1218,11 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
                  role, content);
     }
     DisplayLockGuard lock(this);
+    // 对话有内容时切到表情界面，避免桌显盖住字幕；同时刷新活动时间。
+    if (content != nullptr && content[0] != '\0' && desk_display_ && !big_eyes_active_) {
+        ActivateEyes();
+    }
+    MarkDisplayActivity();
     if (chat_message_label_ == nullptr) {
         if (setup_ui_called_) {
             ESP_LOGW(TAG,
@@ -1218,8 +1280,8 @@ void LcdDisplay::ClearChatMessages() {
 bool LcdDisplay::SetEmotion(const char* emotion) {
     // 大眼睛表情：认识的情绪名直接映射为眼睛形态，跳过原 emoji 渲染。
     if (big_eyes_ && big_eyes_->SetEmotion(emotion)) {
-        big_eyes_active_ = true;
         DisplayLockGuard lock(this);
+        ActivateEyes();
         ShowEmotion();
         return true;
     }
