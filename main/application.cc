@@ -946,6 +946,13 @@ void Application::HandleStopListeningEvent() {
 }
 
 void Application::HandleWakeWordDetectedEvent() {
+    // 闹钟正在响时，用户喊唤醒词即视为"语音指令停止响铃"，
+    // 先把铃声停掉再进入聆听，否则 AI 播报会与铃声混在一起。
+    if (AlarmClock::GetInstance().IsRinging()) {
+        ESP_LOGI(TAG, "唤醒词停止闹钟响铃");
+        AlarmClock::GetInstance().StopRinging();
+    }
+
     if (!protocol_) {
         return;
     }
