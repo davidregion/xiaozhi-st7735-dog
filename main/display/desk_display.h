@@ -38,15 +38,22 @@ public:
 
 private:
     lv_obj_t* face_;
-    lv_obj_t* time_label_;
+    lv_obj_t* time_label_;      // 七段数码管容器（绿色大号时分秒）
     lv_obj_t* date_label_;
     lv_obj_t* weather_label_;
+    lv_obj_t* alarm_icon_;      // ⏰ 图标（圆+指针自绘，不依赖 emoji 字体）
     lv_obj_t* alarm_label_;
     int width_;
     int height_;
     bool visible_;
     lv_timer_t* timer_;
     const lv_font_t* font_;
+
+    // 七段数码管：6 位数字 (HHMMSS)，每位 7 段；冒号用两个小方块
+    lv_obj_t* seg_[6][7];
+    lv_obj_t* colon_[2];
+    void SetDigit(int pos, int digit);
+    void DrawClock(int hour, int minute, int second);
 
     static void TimerCb(lv_timer_t* timer);
     void Update();
