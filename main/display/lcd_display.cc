@@ -324,6 +324,9 @@ MipiLcdDisplay::MipiLcdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_panel
 LcdDisplay::~LcdDisplay() {
     SetPreviewImage(nullptr);
 
+    // Clean up big eyes (timer holds a pointer to this, release before UI objects)
+    big_eyes_.reset();
+
     // Clean up GIF controller
     if (gif_controller_) {
         gif_controller_->Stop();
@@ -385,6 +388,16 @@ bool LcdDisplay::Lock(int timeout_ms) { return lvgl_port_lock(timeout_ms); }
 void LcdDisplay::Unlock() { lvgl_port_unlock(); }
 
 void LcdDisplay::ShowEmotion() {
+    // 大眼睛模式下，原 emoji 一律隐藏，避免和小脸重叠。
+    if (big_eyes_active_) {
+        if (emoji_label_ != nullptr) {
+            lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (emoji_image_ != nullptr) {
+            lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
     // Message cleanup must restore the selected renderer, not the boot logo.
     if (emoji_label_ != nullptr) {
         if (emotion_uses_image_) {
@@ -930,6 +943,9 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_bg_color(container_, lvgl_theme->background_color(), 0);
     lv_obj_set_style_border_color(container_, lvgl_theme->border_color(), 0);
 
+    /* Big eyes: animated face behind the status/subtitle layers */
+    big_eyes_ = std::make_unique<BigEyes>(screen, width_, height_);
+
     /* Bottom layer: emoji_box_ - centered display */
     emoji_box_ = lv_obj_create(screen);
     lv_obj_set_size(emoji_box_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -946,6 +962,11 @@ void LcdDisplay::SetupUI() {
     emoji_image_ = lv_img_create(emoji_box_);
     lv_obj_center(emoji_image_);
     lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
+
+    // 开机即显示大眼睛，先藏掉原 emoji 避免首帧重叠。
+    big_eyes_active_ = true;
+    lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(emoji_box_, LV_OBJ_FLAG_HIDDEN);
 
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);
@@ -1195,6 +1216,13 @@ void LcdDisplay::ClearChatMessages() {
 #endif
 
 bool LcdDisplay::SetEmotion(const char* emotion) {
+    // 大眼睛表情：认识的情绪名直接映射为眼睛形态，跳过原 emoji 渲染。
+    if (big_eyes_ && big_eyes_->SetEmotion(emotion)) {
+        big_eyes_active_ = true;
+        DisplayLockGuard lock(this);
+        ShowEmotion();
+        return true;
+    }
     if (!setup_ui_called_) {
         ESP_LOGW(TAG, "SetEmotion('%s') called before SetupUI() - emotion will not be displayed!",
                  emotion);
