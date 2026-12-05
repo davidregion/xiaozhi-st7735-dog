@@ -114,54 +114,58 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             MoveTo(target, 400);
             break;
 
-        case ACTION_LIE_DOWN:  // 趴下：四腿向前/后伸平
+        case ACTION_LIE_DOWN:  // 趴下：前腿向前伸、后腿向后蹬
             SetEmotionSafe("sleepy");
-            target[0] = SERVO_NEUTRAL - a;  // 右前向后
-            target[1] = SERVO_NEUTRAL + a;  // 左前向前
-            target[2] = SERVO_NEUTRAL + a;  // 左后向前
+            target[0] = SERVO_NEUTRAL + a;  // 右前向前
+            target[1] = SERVO_NEUTRAL - a;  // 左前向前
+            target[2] = SERVO_NEUTRAL + a;  // 左后向后
             target[3] = SERVO_NEUTRAL - a;  // 右后向后
             MoveTo(target, 600);
             break;
 
-        case ACTION_SIT:  // 坐下：前腿撑地，后腿收起
+        case ACTION_SIT:  // 坐下：前腿撑地，两条后腿向前收（蹲姿）
             SetEmotionSafe("neutral");
             target[0] = SERVO_NEUTRAL;
             target[1] = SERVO_NEUTRAL;
-            target[2] = SERVO_NEUTRAL - a;
-            target[3] = SERVO_NEUTRAL - a;
+            target[2] = SERVO_NEUTRAL - a;  // 左后向前
+            target[3] = SERVO_NEUTRAL + a;  // 右后向前
             MoveTo(target, 500);
             break;
 
-        case ACTION_WALK_FORWARD:  // 前进：对角步态
+        case ACTION_WALK_FORWARD:  // 前进：对角步态（右前+左后 与 左前+右后 交替）
             SetEmotionSafe("happy");
             for (int s = 0; s < params.steps; ++s) {
-                target[0] = SERVO_NEUTRAL - a;  // 右前后踢
-                target[1] = SERVO_NEUTRAL + a;  // 左前前踢
-                target[2] = SERVO_NEUTRAL + a;  // 左后前踢
-                target[3] = SERVO_NEUTRAL - a;  // 右后后踢
+                // 相位 A：右前、左后向前；左前、右后向后
+                target[0] = SERVO_NEUTRAL + a;  // 右前向前
+                target[1] = SERVO_NEUTRAL + a;  // 左前向后
+                target[2] = SERVO_NEUTRAL - a;  // 左后向前
+                target[3] = SERVO_NEUTRAL - a;  // 右后向后
                 MoveTo(target, spd);
-                target[0] = SERVO_NEUTRAL + a;
-                target[1] = SERVO_NEUTRAL - a;
-                target[2] = SERVO_NEUTRAL - a;
-                target[3] = SERVO_NEUTRAL + a;
+                // 相位 B：右前、左后向后；左前、右后向前
+                target[0] = SERVO_NEUTRAL - a;  // 右前向后
+                target[1] = SERVO_NEUTRAL - a;  // 左前向前
+                target[2] = SERVO_NEUTRAL + a;  // 左后向后
+                target[3] = SERVO_NEUTRAL + a;  // 右后向前
                 MoveTo(target, spd);
             }
             for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
             MoveTo(target, 300);
             break;
 
-        case ACTION_WALK_BACKWARD:  // 后退：前进步态反过来
+        case ACTION_WALK_BACKWARD:  // 后退：对角步态反相
             SetEmotionSafe("neutral");
             for (int s = 0; s < params.steps; ++s) {
-                target[0] = SERVO_NEUTRAL + a;
-                target[1] = SERVO_NEUTRAL - a;
-                target[2] = SERVO_NEUTRAL - a;
-                target[3] = SERVO_NEUTRAL + a;
+                // 相位 A：右前、左后向后；左前、右后向前
+                target[0] = SERVO_NEUTRAL - a;  // 右前向后
+                target[1] = SERVO_NEUTRAL - a;  // 左前向前
+                target[2] = SERVO_NEUTRAL + a;  // 左后向后
+                target[3] = SERVO_NEUTRAL + a;  // 右后向前
                 MoveTo(target, spd);
-                target[0] = SERVO_NEUTRAL - a;
-                target[1] = SERVO_NEUTRAL + a;
-                target[2] = SERVO_NEUTRAL + a;
-                target[3] = SERVO_NEUTRAL - a;
+                // 相位 B：右前、左后向前；左前、右后向后
+                target[0] = SERVO_NEUTRAL + a;  // 右前向前
+                target[1] = SERVO_NEUTRAL + a;  // 左前向后
+                target[2] = SERVO_NEUTRAL - a;  // 左后向前
+                target[3] = SERVO_NEUTRAL - a;  // 右后向后
                 MoveTo(target, spd);
             }
             for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
@@ -232,12 +236,12 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             MoveTo(target, 300);
             break;
 
-        case ACTION_SLEEP:  // 睡觉：趴下 + 困倦表情
+        case ACTION_SLEEP:  // 睡觉：与趴下同姿态（前腿前伸、后腿后蹬）+ 困倦表情
             SetEmotionSafe("sleepy");
-            target[0] = SERVO_NEUTRAL - a;
-            target[1] = SERVO_NEUTRAL + a;
-            target[2] = SERVO_NEUTRAL + a;
-            target[3] = SERVO_NEUTRAL - a;
+            target[0] = SERVO_NEUTRAL + a;  // 右前向前
+            target[1] = SERVO_NEUTRAL - a;  // 左前向前
+            target[2] = SERVO_NEUTRAL + a;  // 左后向后
+            target[3] = SERVO_NEUTRAL - a;  // 右后向后
             MoveTo(target, 800);
             break;
 
