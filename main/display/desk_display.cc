@@ -237,7 +237,9 @@ void DeskDisplay::Update() {
     char time_buf[32];
     char date_buf[48];
     if (epoch > 0) {
-        time_t t = static_cast<time_t>(epoch + 8 * 3600);  // UTC+8
+        // epoch 已是北京时间刻度：ota.cc 对表时把 +8h 加进了系统时间，
+        // 历史固件这里又加一次 8h，导致显示快 8 小时（21:50 显示成次日 05:50）。
+        time_t t = static_cast<time_t>(epoch);
         struct tm tm_buf;
         gmtime_r(&t, &tm_buf);
         snprintf(time_buf, sizeof(time_buf), "%02d:%02d:%02d", tm_buf.tm_hour, tm_buf.tm_min,
