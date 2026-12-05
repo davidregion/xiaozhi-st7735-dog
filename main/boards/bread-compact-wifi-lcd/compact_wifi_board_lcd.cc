@@ -10,6 +10,7 @@
 #include "led/single_led.h"
 #include "servo_dog.h"
 #include "alarm_clock.h"
+#include "display/desk_display.h"
 
 #include <esp_log.h>
 #include <driver/i2c_master.h>
@@ -144,6 +145,9 @@ private:
         // 初始化闹钟，注册语音闹钟 MCP 工具
         InitializeAlarmClock();
         RegisterAlarmMcpTools();
+        // 桌显天气：后台拉取潍坊天气 + 注册 AI 回写天气工具
+        StartWeatherFetch();
+        RegisterDeskMcpTools();
     }
 
 public:
