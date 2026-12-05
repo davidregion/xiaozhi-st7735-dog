@@ -172,17 +172,19 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             MoveTo(target, 300);
             break;
 
-        case ACTION_TURN_LEFT:
+        case ACTION_TURN_LEFT:  // 左转：差速——右侧(外侧)满幅前迈，左侧(内侧)半幅后蹬
             SetEmotionSafe("neutral");
             for (int s = 0; s < params.steps; ++s) {
-                target[0] = SERVO_NEUTRAL - a;
-                target[1] = SERVO_NEUTRAL - a;
-                target[2] = SERVO_NEUTRAL + a;
-                target[3] = SERVO_NEUTRAL + a;
+                // 相位 A：右侧向前、左侧向后
+                target[0] = SERVO_NEUTRAL + a;        // 右前向前（外侧满幅）
+                target[1] = SERVO_NEUTRAL + a / 2;    // 左前向后（内侧半幅）
+                target[2] = SERVO_NEUTRAL + a / 2;    // 左后向后（内侧半幅）
+                target[3] = SERVO_NEUTRAL + a;        // 右后向前（外侧满幅）
                 MoveTo(target, spd);
-                target[0] = SERVO_NEUTRAL + a;
-                target[1] = SERVO_NEUTRAL + a;
-                target[2] = SERVO_NEUTRAL - a;
+                // 相位 B：右侧向后、左侧向前
+                target[0] = SERVO_NEUTRAL - a;
+                target[1] = SERVO_NEUTRAL - a / 2;
+                target[2] = SERVO_NEUTRAL - a / 2;
                 target[3] = SERVO_NEUTRAL - a;
                 MoveTo(target, spd);
             }
@@ -190,18 +192,20 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             MoveTo(target, 300);
             break;
 
-        case ACTION_TURN_RIGHT:
+        case ACTION_TURN_RIGHT:  // 右转：差速——左侧(外侧)满幅前迈，右侧(内侧)半幅后蹬
             SetEmotionSafe("neutral");
             for (int s = 0; s < params.steps; ++s) {
-                target[0] = SERVO_NEUTRAL + a;
-                target[1] = SERVO_NEUTRAL + a;
-                target[2] = SERVO_NEUTRAL - a;
-                target[3] = SERVO_NEUTRAL - a;
+                // 相位 A：左侧向前、右侧向后
+                target[0] = SERVO_NEUTRAL - a / 2;    // 右前向后（内侧半幅）
+                target[1] = SERVO_NEUTRAL - a;        // 左前向前（外侧满幅）
+                target[2] = SERVO_NEUTRAL - a;        // 左后向前（外侧满幅）
+                target[3] = SERVO_NEUTRAL - a / 2;    // 右后向后（内侧半幅）
                 MoveTo(target, spd);
-                target[0] = SERVO_NEUTRAL - a;
-                target[1] = SERVO_NEUTRAL - a;
+                // 相位 B：左侧向后、右侧向前
+                target[0] = SERVO_NEUTRAL + a / 2;
+                target[1] = SERVO_NEUTRAL + a;
                 target[2] = SERVO_NEUTRAL + a;
-                target[3] = SERVO_NEUTRAL + a;
+                target[3] = SERVO_NEUTRAL + a / 2;
                 MoveTo(target, spd);
             }
             for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
