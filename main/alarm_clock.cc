@@ -15,8 +15,9 @@
 
 namespace {
 
-// 北京时间偏移（秒），UTC+8。固件统一用北京时间显示。
-constexpr int64_t kCstOffsetSec = 8 * 3600;
+// 注意：ota.cc 对表时已把东八区偏移(+8h)加进系统时间（settimeofday），
+// 因此 epoch 刻度本身就是北京时间；历史固件在此又加了一次 kCstOffsetSec，
+// 导致时间快 8 小时、闹钟永远匹配不上。现已统一为「epoch = 北京时间刻度」。
 
 // 从 NVS 读到的最后时间戳对应的开机时间基准（用于未校时时推算）
 // Settings key 设计：
@@ -41,7 +42,8 @@ struct TmBeijing {
 
 // 用 civil_from_days 算法把 Unix 秒转成北京时间，不依赖 localtime_r（时区未配置也准）
 TmBeijing CivilFromEpoch(uint64_t epoch_sec) {
-    int64_t t = (int64_t)epoch_sec + kCstOffsetSec;
+    // epoch 已是北京时间刻度（ota 对表时加过 +8h），不能再加偏移。
+    int64_t t = (int64_t)epoch_sec;
     int64_t days = t / 86400;
     int64_t sod = t % 86400;
     if (sod < 0) { sod += 86400; days -= 1; }
@@ -85,6 +87,9 @@ AlarmClock::~AlarmClock() = default;
 
 void AlarmClock::Initialize() {
     Load();
+    for (int i = 0; i < kMaxAlarms; ++i) {
+        last_fired_minute_[i] = kNeverFired;
+    }
 
     // 如果系统时间已经被 OTA 设置过，把它当作一次同步记录
     struct timeval tv;
@@ -194,11 +199,15 @@ void AlarmClock::OnTick() {
 
     TmBeijing t = CivilFromEpoch(now);
 
-    for (int i = 0; i < (int)alarms_.size(); ++i) {
+    // 用绝对分钟数去重：整分钟内任意秒都检查，避免主循环恰好在 sec<=3 时忙别的
+    // 而错过整分钟；同一闹钟靠 last_fired_minute_ 保证只响一次，多闹钟互不干扰。
+    int64_t cur_min = (int64_t)(now / 60);
+
+    for (int i = 0; i < (int)alarms_.size() && i < kMaxAlarms; ++i) {
         auto& a = alarms_[i];
         if (!a.enabled) continue;
         if (a.hour != t.hour || a.minute != t.min) continue;
-        if (t.sec > 3) continue; // 只在整点后 3 秒内触发，避免重复
+        if (last_fired_minute_[i] == cur_min) continue;
 
         // repeat_mask: 0=单次，否则按星期检查
         if (a.repeat_mask != 0) {
@@ -206,16 +215,7 @@ void AlarmClock::OnTick() {
             if ((a.repeat_mask & bit) == 0) continue;
         }
 
-        // 同一闹钟同一分钟只触发一次
-        int stamp = t.day * 100 + t.hour * 10 + t.min / 10;
-        if (last_trigger_index_ == i && last_trigger_minute_ == t.min &&
-            last_trigger_day_ == t.day) {
-            continue;
-        }
-        last_trigger_index_ = i;
-        last_trigger_minute_ = t.min;
-        last_trigger_day_ = t.day;
-
+        last_fired_minute_[i] = cur_min;
         Trigger(a, i);
 
         // 单次闹钟响过后自动关闭
