@@ -24,6 +24,11 @@ static const int PWM_PERIOD_US = 1000000 / PWM_FREQ_HZ;  // 20000us
 // 想整体加快/放慢动作，只改这个数即可。
 static const int BEAT_MS = 100;
 
+// 左后腿(CH2/index 2)舵机安装零点补偿：比其它三条腿偏 5°，站立/坐下时两后腿高度不一致。
+// 左后腿小角度=向前，往前弯 5° 即角度 -5。所有动作统一在 SetServo 输出层补偿，
+// 使站立时左后腿=85°（前倾 5°）、坐下时左后腿同步多收 5°，与其它腿对齐。
+static const int LEFT_REAR_TRIM = -5;
+
 static uint32_t AngleToDuty(int angle) {
     angle = std::max(SERVO_MIN_ANGLE, std::min(SERVO_MAX_ANGLE, angle));
     uint32_t pulse_us = PULSE_MIN_US +
@@ -80,8 +85,10 @@ void ServoDog::AttachServos() {
 
 void ServoDog::SetServo(int index, int angle) {
     angle = std::max(SERVO_MIN_ANGLE, std::min(SERVO_MAX_ANGLE, angle));
-    current_angle_[index] = angle;
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, channels_[index], AngleToDuty(angle));
+    current_angle_[index] = angle;  // 逻辑角度，供 MoveTo 插值使用
+    int output = angle;
+    if (index == 2) output += LEFT_REAR_TRIM;  // 左后腿零点补偿，所有动作自动生效
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, channels_[index], AngleToDuty(output));
     ledc_update_duty(LEDC_LOW_SPEED_MODE, channels_[index]);
 }
 
