@@ -9,6 +9,7 @@
 #include "lamp_controller.h"
 #include "led/single_led.h"
 #include "servo_dog.h"
+#include "alarm_clock.h"
 
 #include <esp_log.h>
 #include <driver/i2c_master.h>
@@ -140,6 +141,9 @@ private:
         static LampController lamp(LAMP_GPIO);
         // 初始化四舵机机器狗，注册语音动作 MCP 工具
         InitializeServoDog();
+        // 初始化闹钟，注册语音闹钟 MCP 工具
+        InitializeAlarmClock();
+        RegisterAlarmMcpTools();
     }
 
 public:
