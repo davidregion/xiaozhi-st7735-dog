@@ -108,9 +108,12 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
     int target[4];
 
     switch (params.action) {
-        case ACTION_STAND:  // 立正：全部中立
+        case ACTION_STAND:  // 立正：前腿各往前矫正 5°（右前+5/左前-5），后腿中立
             SetEmotionSafe("neutral");
-            for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
+            target[0] = SERVO_NEUTRAL + 5;  // 右前向前
+            target[1] = SERVO_NEUTRAL - 5;  // 左前向前
+            target[2] = SERVO_NEUTRAL;      // 左后中立
+            target[3] = SERVO_NEUTRAL;      // 右后中立
             MoveTo(target, 400);
             break;
 
