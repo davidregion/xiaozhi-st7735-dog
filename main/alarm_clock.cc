@@ -235,8 +235,20 @@ void AlarmClock::Trigger(const AlarmEntry& alarm, int index) {
 
     ESP_LOGI(TAG, "闹钟触发 #%d: %s", index, prompt);
 
-    // 用 WakeWordInvoke 把文本喂给 AI，AI 会语音回复
-    Application::GetInstance().WakeWordInvoke(std::string(prompt));
+    // 统一排队：主循环每秒都会调用 OnTick，紧跟其后的 FlushPendingAnnouncement
+    // 在确认 Idle 时同步补播。这样无论到点瞬间设备忙闲都不会丢，也避开
+    // WakeWordInvoke 在 Speaking/Listening 时只 abort 不播报的问题。
+    auto state = Application::GetInstance().GetDeviceState();
+    ESP_LOGI(TAG, "闹钟播报排队(到点时 state=%d)，等 Idle 补播", (int)state);
+    pending_prompt_ = std::string(prompt);
+}
+
+void AlarmClock::FlushPendingAnnouncement() {
+    if (pending_prompt_.empty()) return;
+    std::string prompt = std::move(pending_prompt_);
+    pending_prompt_.clear();
+    ESP_LOGI(TAG, "补播排队的闹钟: %s", prompt.c_str());
+    Application::GetInstance().WakeWordInvoke(prompt);
 }
 
 int AlarmClock::SetAlarm(int index, int hour, int minute, int repeat_mask,
