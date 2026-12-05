@@ -22,6 +22,9 @@ public:
     // 返回 true 表示该函数处理了这个表情（调用方应跳过原有 emoji 渲染）。
     bool SetEmotion(const char* emotion);
 
+    // 显示/隐藏整张脸（桌显与表情互斥切换用）。
+    void SetVisible(bool visible);
+
 private:
     lv_obj_t* face_box_;      // 整块脸（深色底）
     lv_obj_t* eye_l_;         // 左眼白
