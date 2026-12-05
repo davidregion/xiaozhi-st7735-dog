@@ -302,9 +302,11 @@ void Application::Run() {
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
 
-            // 每秒检查闹钟（仅在空闲状态触发，避免打断对话）
+            // 每秒检查闹钟：不再限制 Idle，否则到点时若正在对话/播报，
+            // 这一分钟会被跳过，闹钟永远不响。忙时由 AlarmClock 排队，Idle 后补播。
+            AlarmClock::GetInstance().OnTick();
             if (GetDeviceState() == kDeviceStateIdle) {
-                AlarmClock::GetInstance().OnTick();
+                AlarmClock::GetInstance().FlushPendingAnnouncement();
             }
 
             // Print debug info every 10 seconds
