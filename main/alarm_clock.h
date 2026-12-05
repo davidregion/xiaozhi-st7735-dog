@@ -1,6 +1,7 @@
 #ifndef ALARM_CLOCK_H
 #define ALARM_CLOCK_H
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -51,8 +52,19 @@ public:
     void CancelAll();
     std::vector<AlarmEntry> GetAlarms() const;
 
+    // 统计"未过期"的闹钟数量，并取其中最近一次的时间（用于桌显）。
+    // 单次闹钟若今天时间点已过则视为过期；重复闹钟按 repeat_mask 推算下一个有效日。
+    // 返回未过期数量；next_hour/next_minute 为最近一次（无有效闹钟时置 -1）。
+    int GetActiveAlarmSummary(int& next_hour, int& next_minute) const;
+
     // 北京时间（UTC+8）分解
     static void BreakdownBeijing(uint64_t epoch, int& hour, int& minute, int& weekday);
+
+    // 持续响铃控制：到点后循环播放本地合成的"叮咚"声，直到语音指令停止。
+    // 供 application.cc（唤醒词）与 MCP 工具 self.alarm.stop 从外部调用。
+    void StartRinging();
+    void StopRinging();
+    bool IsRinging() const { return ringing_.load(); }
 
 private:
     AlarmClock();
@@ -75,6 +87,11 @@ private:
 
     // 忙时段到点的闹钟播报排队，等回到 Idle 再补播，避免整分钟错过。
     std::string pending_prompt_;
+
+    // 持续响铃：到点后循环播放本地合成的"叮咚"铃声，直到语音指令停止。
+    std::atomic<bool> ringing_{false};
+    TaskHandle_t ring_task_ = nullptr;
+    static void RingTask(void* arg);
 };
 
 void InitializeAlarmClock();
