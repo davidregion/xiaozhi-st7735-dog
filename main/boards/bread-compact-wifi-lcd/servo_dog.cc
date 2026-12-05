@@ -20,6 +20,10 @@ static const int PULSE_MAX_US = 2500;
 static const int PWM_FREQ_HZ = 50;
 static const int PWM_PERIOD_US = 1000000 / PWM_FREQ_HZ;  // 20000us
 
+// 动作节奏基准：用户口中的"一拍" = 100ms。"慢N拍"即在原时长上增加 N*BEAT_MS。
+// 想整体加快/放慢动作，只改这个数即可。
+static const int BEAT_MS = 100;
+
 static uint32_t AngleToDuty(int angle) {
     angle = std::max(SERVO_MIN_ANGLE, std::min(SERVO_MAX_ANGLE, angle));
     uint32_t pulse_us = PULSE_MIN_US +
@@ -104,7 +108,9 @@ void ServoDog::SetEmotionSafe(const char* emotion) {
 
 void ServoDog::ExecuteAction(const DogActionParams& params) {
     const int a = std::max(0, std::min(60, params.amplitude));
-    const int spd = std::max(80, std::min(1000, params.speed));
+    // 前进"慢2拍"：每相位时长 +2*BEAT_MS；其余动作节奏不变
+    const int spd = std::max(80, std::min(1000, params.speed)) +
+                    (params.action == ACTION_WALK_FORWARD ? 2 * BEAT_MS : 0);
     int target[4];
 
     switch (params.action) {
@@ -114,16 +120,19 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             target[1] = SERVO_NEUTRAL - 5;  // 左前向前
             target[2] = SERVO_NEUTRAL;      // 左后中立
             target[3] = SERVO_NEUTRAL;      // 右后中立
-            MoveTo(target, 400);
+            MoveTo(target, 400 + BEAT_MS);  // 从坐姿站起来慢一拍
             break;
 
-        case ACTION_LIE_DOWN:  // 趴下：前腿向前伸、后腿向后蹬
+        case ACTION_LIE_DOWN:  // 趴下：四腿沿原方向各再弯 30°（摆幅 a+30）
             SetEmotionSafe("sleepy");
-            target[0] = SERVO_NEUTRAL + a;  // 右前向前
-            target[1] = SERVO_NEUTRAL - a;  // 左前向前
-            target[2] = SERVO_NEUTRAL + a;  // 左后向后
-            target[3] = SERVO_NEUTRAL - a;  // 右后向后
-            MoveTo(target, 600);
+            {
+                const int lie_a = a + 30;
+                target[0] = SERVO_NEUTRAL + lie_a;  // 右前向前
+                target[1] = SERVO_NEUTRAL - lie_a;  // 左前向前
+                target[2] = SERVO_NEUTRAL + lie_a;  // 左后向后
+                target[3] = SERVO_NEUTRAL - lie_a;  // 右后向后
+                MoveTo(target, 600);
+            }
             break;
 
         case ACTION_SIT:  // 坐下：前腿撑地，两条后腿向前收（蹲姿）
@@ -132,7 +141,7 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             target[1] = SERVO_NEUTRAL;
             target[2] = SERVO_NEUTRAL - a;  // 左后向前
             target[3] = SERVO_NEUTRAL + a;  // 右后向前
-            MoveTo(target, 500);
+            MoveTo(target, 500 + BEAT_MS);  // 坐下慢一拍
             break;
 
         case ACTION_WALK_FORWARD:  // 前进：对角步态（右前+左后 与 左前+右后 交替）
@@ -227,29 +236,39 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             MoveTo(target, 500);
             break;
 
-        case ACTION_WAG:  // 打招呼：前腿摆动
+        case ACTION_WAG:  // 打招呼：先站稳，再抬起右前爪摆手，最后收回站立
             SetEmotionSafe("happy");
-            for (int s = 0; s < params.steps; ++s) {
-                target[0] = SERVO_NEUTRAL - a;
-                target[1] = SERVO_NEUTRAL + a;
-                target[2] = SERVO_NEUTRAL;
-                target[3] = SERVO_NEUTRAL;
-                MoveTo(target, spd);
-                target[0] = SERVO_NEUTRAL + a;
-                target[1] = SERVO_NEUTRAL - a;
-                MoveTo(target, spd);
+            {
+                // 先进入站立姿态：前腿各前倾 5°，后腿中立
+                int stand[4] = {SERVO_NEUTRAL + 5, SERVO_NEUTRAL - 5,
+                                SERVO_NEUTRAL, SERVO_NEUTRAL};
+                MoveTo(stand, 400 + BEAT_MS);
+                for (int s = 0; s < params.steps; ++s) {
+                    // 抬起右前爪（向前上方）
+                    target[0] = SERVO_NEUTRAL + a + 20;  // 右前抬起
+                    target[1] = SERVO_NEUTRAL - 5;       // 左前保持站立
+                    target[2] = SERVO_NEUTRAL;
+                    target[3] = SERVO_NEUTRAL;
+                    MoveTo(target, spd);
+                    // 招手：右前爪回收一点，形成挥手
+                    target[0] = SERVO_NEUTRAL + a - 10;
+                    MoveTo(target, spd);
+                }
+                MoveTo(stand, 400 + BEAT_MS);  // 收回站立姿态
             }
-            for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
-            MoveTo(target, 300);
             break;
 
-        case ACTION_SLEEP:  // 睡觉：前腿向后、后腿向前（蜷缩）+ 困倦表情
+        case ACTION_SLEEP:  // 睡觉：后腿再弯 30°、前腿再弯 15°（蜷缩更紧）
             SetEmotionSafe("sleepy");
-            target[0] = SERVO_NEUTRAL - a;  // 右前向后
-            target[1] = SERVO_NEUTRAL + a;  // 左前向后
-            target[2] = SERVO_NEUTRAL - a;  // 左后向前
-            target[3] = SERVO_NEUTRAL + a;  // 右后向前
-            MoveTo(target, 800);
+            {
+                const int front_a = a + 15;  // 前腿沿原方向再弯 15°
+                const int rear_a = a + 30;   // 后腿沿原方向再弯 30°
+                target[0] = SERVO_NEUTRAL - front_a;  // 右前向后
+                target[1] = SERVO_NEUTRAL + front_a;  // 左前向后
+                target[2] = SERVO_NEUTRAL - rear_a;   // 左后向前
+                target[3] = SERVO_NEUTRAL + rear_a;   // 右后向前
+                MoveTo(target, 800);
+            }
             break;
 
         case ACTION_HOME:
