@@ -331,6 +331,22 @@ def _wake_word_sdkconfig_options(
 ) -> tuple[str, list[str], list[str]]:
     """Map a wake-word model to implementation and model Kconfig options."""
     normalized = wake_word.strip().casefold().replace("-", "_")
+
+    # 自定义唤醒词「你好乔治」：用仓库内置的 MultiNet7 中文模型，
+    # 拼音命令 ni hao qiao zhi，识别后显示「你好乔治」。
+    if normalized in ("custom_qiaozhi", "qiaozhi", "custom"):
+        return "custom_qiaozhi", [
+            "CONFIG_WAKE_WORD_DISABLED=n",
+            "CONFIG_USE_ESP_WAKE_WORD=n",
+            "CONFIG_USE_AFE_WAKE_WORD=n",
+            "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+            "CONFIG_SR_MN_CN_MULTINET7_QUANT=y",
+            'CONFIG_CUSTOM_WAKE_WORD="ni hao qiao zhi"',
+            'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="你好乔治"',
+            "CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=20",
+            "CONFIG_SEND_WAKE_WORD_DATA=y",
+        ], ["CONFIG_USE_CUSTOM_WAKE_WORD"]
+
     if normalized == "nihaoxiaozhi":
         normalized = (
             "wn9s_nihaoxiaozhi"
