@@ -145,6 +145,9 @@ public:
     bool PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> packet, bool wait = false);
     std::unique_ptr<AudioStreamPacket> PopPacketFromSendQueue();
     void PlaySound(const std::string_view& sound);
+    // 外部模块（如闹钟响铃）直接写 codec 输出后调用，刷新电源保活计时，
+    // 避免 15s 空闲自动关闭功放导致铃声被切断。
+    void KeepOutputAlive();
     bool ReadAudioData(std::vector<int16_t>& data, int sample_rate, int samples);
     void ResetDecoder();
     void SetModelsList(srmodel_list_t* models_list);
