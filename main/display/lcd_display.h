@@ -2,6 +2,7 @@
 #define LCD_DISPLAY_H
 
 #include "big_eyes.h"
+#include "desk_display.h"
 #include "gif/lvgl_gif.h"
 #include "lvgl_display.h"
 
@@ -29,7 +30,10 @@ protected:
     lv_obj_t* emoji_image_ = nullptr;
     std::unique_ptr<LvglGif> gif_controller_ = nullptr;
     std::unique_ptr<BigEyes> big_eyes_ = nullptr;  // 彩色大眼睛表情
+    std::unique_ptr<DeskDisplay> desk_display_ = nullptr;  // 桌面时钟显示
     bool big_eyes_active_ = false;
+    lv_timer_t* idle_timer_ = nullptr;  // 空闲超时后从表情切回桌显
+    static constexpr uint32_t kIdleBackToDeskMs = 12000;  // 12 秒无活动回桌显
     bool emotion_uses_image_ = false;
     lv_obj_t* emoji_box_ = nullptr;
     lv_obj_t* chat_message_label_ = nullptr;
@@ -39,6 +43,9 @@ protected:
 
     void InitializeLcdThemes();
     void ShowEmotion();
+    void ActivateEyes();   // 切到大眼睛表情界面
+    void ActivateDesk();   // 切到桌面时钟界面
+    static void IdleTimerCb(lv_timer_t* timer);
     virtual bool Lock(int timeout_ms = 0) override;
     virtual void Unlock() override;
 
