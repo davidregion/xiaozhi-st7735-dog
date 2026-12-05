@@ -175,37 +175,27 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_obj_align(face_, LV_ALIGN_CENTER, 0, 0);
 
     // 大号时钟：HH:MM:SS，秒级跳动。
+    // 字体不显式缓存：继承 screen 的当前主题字体。assets 刷新主题会重建字体对象，
+    // 若 label 绑定旧 font_ 指针，刷新时会变成野指针并在 lv_font_get_glyph_width 崩溃。
     time_label_ = lv_label_create(face_);
-    if (font_ != nullptr) {
-        lv_obj_set_style_text_font(time_label_, font_, 0);
-    }
     lv_obj_set_style_text_color(time_label_, lv_color_hex(0x26C6DA), 0);
     lv_label_set_text(time_label_, "--:--:--");
     lv_obj_align(time_label_, LV_ALIGN_TOP_MID, 0, height_ / 10);
 
     // 日期 + 星期
     date_label_ = lv_label_create(face_);
-    if (font_ != nullptr) {
-        lv_obj_set_style_text_font(date_label_, font_, 0);
-    }
     lv_obj_set_style_text_color(date_label_, lv_color_hex(0xFFFFFF), 0);
     lv_label_set_text(date_label_, "----");
     lv_obj_align(date_label_, LV_ALIGN_TOP_MID, 0, height_ / 3);
 
     // 天气：温度 + 天气 + 湿度
     weather_label_ = lv_label_create(face_);
-    if (font_ != nullptr) {
-        lv_obj_set_style_text_font(weather_label_, font_, 0);
-    }
     lv_obj_set_style_text_color(weather_label_, lv_color_hex(0xFF7BAC), 0);
     lv_label_set_text(weather_label_, "天气获取中...");
     lv_obj_align(weather_label_, LV_ALIGN_TOP_MID, 0, height_ / 2);
 
     // 闹钟状态（底部）
     alarm_label_ = lv_label_create(face_);
-    if (font_ != nullptr) {
-        lv_obj_set_style_text_font(alarm_label_, font_, 0);
-    }
     lv_obj_set_style_text_color(alarm_label_, lv_color_hex(0xB0A8E0), 0);
     lv_label_set_text(alarm_label_, "");
     lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_MID, 0, -height_ / 12);
