@@ -1,5 +1,7 @@
 #include "audio_service.h"
+#include "display/big_eyes.h"
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <cstring>
 
 #define RATE_CVT_CFG(_src_rate, _dest_rate, _channel)                                        \
@@ -346,6 +348,20 @@ void AudioService::AudioOutputTask() {
 
         if (task.playback_id != 0 && callbacks_.on_playback_progress) {
             callbacks_.on_playback_progress(task.playback_id, task.media_position_ms);
+        }
+
+        // 把 PCM 峰值写给大眼睛，实现“说话才张嘴、嘴随音量动”。
+        {
+            uint32_t peak = 0;
+            for (int16_t sample : task.pcm) {
+                int32_t v = sample;
+                if (v < 0) v = -v;
+                if (static_cast<uint32_t>(v) > peak) peak = static_cast<uint32_t>(v);
+            }
+            uint8_t level = static_cast<uint8_t>(peak / 110);  // 满量程约 11000 -> 0-100
+            if (level > 100) level = 100;
+            g_big_eyes_audio_level.store(level);
+            g_big_eyes_audio_last_us.store(esp_timer_get_time());
         }
 
         codec_->OutputData(task.pcm);
