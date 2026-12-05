@@ -332,6 +332,11 @@ def _wake_word_sdkconfig_options(
     """Map a wake-word model to implementation and model Kconfig options."""
     normalized = wake_word.strip().casefold().replace("-", "_")
 
+    # 本仓库定制：workflow 仍传 nihaoxiaozhi（token 缺 workflow scope 无法改），
+    # 这里把它映射到自定义唤醒词「你好乔治」。如需恢复官方词，删掉这两行即可。
+    if normalized == "nihaoxiaozhi":
+        normalized = "custom_qiaozhi"
+
     # 自定义唤醒词「你好乔治」：用仓库内置的 MultiNet7 中文模型，
     # 拼音命令 ni hao qiao zhi，识别后显示「你好乔治」。
     if normalized in ("custom_qiaozhi", "qiaozhi", "custom"):
