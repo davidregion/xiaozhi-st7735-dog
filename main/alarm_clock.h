@@ -31,8 +31,12 @@ public:
 
     void Initialize();
 
-    // 每秒由主循环调用，检查是否有闹钟到点
+    // 每秒由主循环调用，检查是否有闹钟到点（不再限制 Idle，避免忙时错过整分钟）
     void OnTick();
+
+    // 设备回到 Idle 时调用：把忙时排队的播报请求补发出去。
+    // 到点时若正在说话/聆听/连接，直接 WakeWordInvoke 会被丢弃，故先排队。
+    void FlushPendingAnnouncement();
 
     // 服务器时间同步成功后调用，保存时间戳到 NVS
     void OnServerTimeSynced(uint64_t timestamp_sec);
@@ -68,6 +72,9 @@ private:
     // 按闹钟分别记录，避免多个闹钟同一时刻时互相覆盖。
     int64_t last_fired_minute_[kMaxAlarms] = {};
     static constexpr int64_t kNeverFired = -1;
+
+    // 忙时段到点的闹钟播报排队，等回到 Idle 再补播，避免整分钟错过。
+    std::string pending_prompt_;
 };
 
 void InitializeAlarmClock();
