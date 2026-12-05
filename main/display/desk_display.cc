@@ -3,6 +3,8 @@
 #include "board.h"
 #include "mcp_server.h"
 #include "alarm_clock.h"
+#include "application.h"
+#include "device_state.h"
 
 #include <esp_log.h>
 #include <esp_timer.h>
@@ -44,9 +46,22 @@ static const char* kWmoText(uint8_t code) {
     return "云";
 }
 
+// 判断网络栈是否就绪。设备进入 Idle 说明 WiFi 已连、协议已启动、lwIP 已初始化，
+// 此时调用 HTTP 客户端才安全。在 Starting/WifiConfiguring 阶段调用会触发
+// "tcpip_send_msg_wait_sem Invalid mbox" 断言导致重启。
+static bool NetworkReady() {
+    auto state = Application::GetInstance().GetDeviceState();
+    return state >= kDeviceStateIdle;
+}
+
 static void WeatherFetchTask(void* arg) {
     constexpr int kIntervalMs = 30 * 60 * 1000;
     while (true) {
+        // 必须等网络就绪后再发第一个请求，否则开机阶段直接崩溃。
+        while (!NetworkReady()) {
+            vTaskDelay(pdMS_TO_TICKS(2000));
+        }
+
         // 等网络就绪：最多重试几次，失败就等下一轮。
         bool ok = false;
         for (int attempt = 0; attempt < 5 && !ok; ++attempt) {
