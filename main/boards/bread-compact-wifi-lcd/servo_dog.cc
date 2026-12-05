@@ -208,12 +208,12 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             MoveTo(target, 300);
             break;
 
-        case ACTION_STRETCH:  // 伸懒腰
+        case ACTION_STRETCH:  // 伸懒腰：前腿向前伸、后腿向后蹬（身体拉长）
             SetEmotionSafe("sleepy");
-            target[0] = SERVO_NEUTRAL - a;
-            target[1] = SERVO_NEUTRAL + a;
-            target[2] = SERVO_NEUTRAL - a;
-            target[3] = SERVO_NEUTRAL + a;
+            target[0] = SERVO_NEUTRAL + a;  // 右前向前
+            target[1] = SERVO_NEUTRAL - a;  // 左前向前
+            target[2] = SERVO_NEUTRAL + a;  // 左后向后
+            target[3] = SERVO_NEUTRAL - a;  // 右后向后
             MoveTo(target, 700);
             vTaskDelay(pdMS_TO_TICKS(300));
             for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
@@ -236,12 +236,12 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             MoveTo(target, 300);
             break;
 
-        case ACTION_SLEEP:  // 睡觉：与趴下同姿态（前腿前伸、后腿后蹬）+ 困倦表情
+        case ACTION_SLEEP:  // 睡觉：前腿向后、后腿向前（蜷缩）+ 困倦表情
             SetEmotionSafe("sleepy");
-            target[0] = SERVO_NEUTRAL + a;  // 右前向前
-            target[1] = SERVO_NEUTRAL - a;  // 左前向前
-            target[2] = SERVO_NEUTRAL + a;  // 左后向后
-            target[3] = SERVO_NEUTRAL - a;  // 右后向后
+            target[0] = SERVO_NEUTRAL - a;  // 右前向后
+            target[1] = SERVO_NEUTRAL + a;  // 左前向后
+            target[2] = SERVO_NEUTRAL - a;  // 左后向前
+            target[3] = SERVO_NEUTRAL + a;  // 右后向前
             MoveTo(target, 800);
             break;
 
