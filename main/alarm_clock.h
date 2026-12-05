@@ -1,0 +1,76 @@
+#ifndef ALARM_CLOCK_H
+#define ALARM_CLOCK_H
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include <freertos/FreeRTOS.h>
+
+// 单个闹钟配置
+struct AlarmEntry {
+    bool enabled = false;
+    int hour = 7;        // 0-23
+    int minute = 0;      // 0-59
+    int repeat_mask = 0; // bit0=周日, bit1=周一 ... bit6=周六; 0=单次
+    std::string label;   // 备注，如"起床"
+};
+
+// 到点播报的文本由 AI 生成，这里只负责拼好提示语
+class AlarmClock {
+public:
+    static constexpr int kMaxAlarms = 8;
+
+    static AlarmClock& GetInstance() {
+        static AlarmClock instance;
+        return instance;
+    }
+
+    AlarmClock(const AlarmClock&) = delete;
+    AlarmClock& operator=(const AlarmClock&) = delete;
+
+    void Initialize();
+
+    // 每秒由主循环调用，检查是否有闹钟到点
+    void OnTick();
+
+    // 服务器时间同步成功后调用，保存时间戳到 NVS
+    void OnServerTimeSynced(uint64_t timestamp_sec);
+
+    // 获取"当前本地时间"（秒）。优先系统时间，未校时则用 NVS 最后时间+开机时长推算
+    uint64_t NowEpochSec();
+    bool HasValidTime() const;
+
+    // 设置/取消/查询
+    int SetAlarm(int index, int hour, int minute, int repeat_mask, const std::string& label);
+    bool CancelAlarm(int index);
+    void CancelAll();
+    std::vector<AlarmEntry> GetAlarms() const;
+
+    // 北京时间（UTC+8）分解
+    static void BreakdownBeijing(uint64_t epoch, int& hour, int& minute, int& weekday);
+
+private:
+    AlarmClock();
+    ~AlarmClock();
+
+    void Load();
+    void Save();
+    bool IsTimeValid() const;
+    void Trigger(const AlarmEntry& alarm, int index);
+
+    std::vector<AlarmEntry> alarms_;
+    uint64_t last_sync_epoch_ = 0;   // 最后同步的 Unix 时间戳(秒)
+    int64_t  last_sync_uptime_us_ = 0; // 同步时的 esp_timer 值
+    bool time_valid_ = false;
+
+    // 防止同一分钟重复触发
+    int last_trigger_day_ = -1;
+    int last_trigger_minute_ = -1;
+    int last_trigger_index_ = -1;
+};
+
+void InitializeAlarmClock();
+void RegisterAlarmMcpTools();
+
+#endif // ALARM_CLOCK_H
