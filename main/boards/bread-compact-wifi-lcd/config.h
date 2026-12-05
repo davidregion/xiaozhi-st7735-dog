@@ -165,11 +165,11 @@
 
 #ifdef CONFIG_LCD_ST7735_128X160
 #define LCD_TYPE_ST7789_SERIAL
-// 横屏（屏幕物理逆时针转90°）：宽高互换 + swap_xy + 镜像补偿，使文字正立
+// 横屏（屏幕物理顺时针转90°）：宽高互换 + swap_xy + 镜像补偿，使文字正立
 #define DISPLAY_WIDTH   160
 #define DISPLAY_HEIGHT  128
-#define DISPLAY_MIRROR_X false
-#define DISPLAY_MIRROR_Y true
+#define DISPLAY_MIRROR_X true
+#define DISPLAY_MIRROR_Y false
 #define DISPLAY_SWAP_XY true
 #define DISPLAY_INVERT_COLOR    false
 #define DISPLAY_RGB_ORDER  LCD_RGB_ELEMENT_ORDER_RGB
