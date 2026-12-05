@@ -24,10 +24,16 @@ static const int PWM_PERIOD_US = 1000000 / PWM_FREQ_HZ;  // 20000us
 // 想整体加快/放慢动作，只改这个数即可。
 static const int BEAT_MS = 100;
 
-// 左后腿(CH2/index 2)舵机安装零点补偿：比其它三条腿偏 5°，站立/坐下时两后腿高度不一致。
-// 左后腿小角度=向前，往前弯 5° 即角度 -5。所有动作统一在 SetServo 输出层补偿，
-// 使站立时左后腿=85°（前倾 5°）、坐下时左后腿同步多收 5°，与其它腿对齐。
-static const int LEFT_REAR_TRIM = -5;
+// 步态专用节奏：四拍步行最稳最慢、小跑最快、兔子跳居中。
+static const int WALK4_BEAT_MS = 450;   // 四拍步行：每条腿一拍
+static const int TROT_BEAT_MS = 180;    // 对角小跑
+static const int BUNNY_BEAT_MS = 220;   // 兔子跳
+
+// 左后腿(CH2/index 2)舵机安装零点补偿：比其它三条腿偏低，站立/坐下时两后腿高度不一致。
+// 左后腿小角度=向前，用户要求再往前 5°，累计补偿从 -5° 加到 -10°。
+// 所有动作统一在 SetServo 输出层补偿，使站立时左后腿=80°（比右后腿多前倾 10°）、
+// 坐下时左后腿同步多收 10°，与其它腿对齐。
+static const int LEFT_REAR_TRIM = -10;
 
 static uint32_t AngleToDuty(int angle) {
     angle = std::max(SERVO_MIN_ANGLE, std::min(SERVO_MAX_ANGLE, angle));
@@ -151,25 +157,75 @@ void ServoDog::ExecuteAction(const DogActionParams& params) {
             MoveTo(target, 500 + BEAT_MS);  // 坐下慢一拍
             break;
 
-        case ACTION_WALK_FORWARD:  // 前进：对角步态（右前+左后 与 左前+右后 交替）
+        case ACTION_WALK_FORWARD: {  // 前进：四拍步行（最稳最慢，一次只动一条腿）
             SetEmotionSafe("happy");
+            // 四条腿依次走一遍为一个周期：LF → RF → LB → RB。
+            // 单次只抬一条腿向前摆，其余三条腿保持支撑（中立）不动。
+            // 每拍含"抬起前摆"和"落地回中"两个半拍，故每拍用 WALK4_BEAT_MS/2。
+            const int order[4] = {1, 0, 2, 3};  // CH1左前 → CH0右前 → CH2左后 → CH3右后
+            // 各腿"向前"的目标角（左右镜像）
+            const int fwd[4] = {SERVO_NEUTRAL + a,  // CH0 右前向前
+                                SERVO_NEUTRAL - a,  // CH1 左前向前
+                                SERVO_NEUTRAL - a,  // CH2 左后向前
+                                SERVO_NEUTRAL + a}; // CH3 右后向前
             for (int s = 0; s < params.steps; ++s) {
-                // 相位 A：右前、左后向前；左前、右后向后
-                target[0] = SERVO_NEUTRAL + a;  // 右前向前
-                target[1] = SERVO_NEUTRAL + a;  // 左前向后
-                target[2] = SERVO_NEUTRAL - a;  // 左后向前
-                target[3] = SERVO_NEUTRAL - a;  // 右后向后
-                MoveTo(target, spd);
-                // 相位 B：右前、左后向后；左前、右后向前
-                target[0] = SERVO_NEUTRAL - a;  // 右前向后
-                target[1] = SERVO_NEUTRAL - a;  // 左前向前
-                target[2] = SERVO_NEUTRAL + a;  // 左后向后
-                target[3] = SERVO_NEUTRAL + a;  // 右后向前
-                MoveTo(target, spd);
+                for (int k = 0; k < 4; ++k) {
+                    int leg = order[k];
+                    for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
+                    target[leg] = fwd[leg];       // 唯一抬起的腿向前摆
+                    MoveTo(target, WALK4_BEAT_MS / 2);
+                    target[leg] = SERVO_NEUTRAL;  // 落回中立，另外三条始终撑着
+                    MoveTo(target, WALK4_BEAT_MS / 2);
+                }
             }
             for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
             MoveTo(target, 300);
             break;
+        }
+
+        case ACTION_TROT: {  // 小跑：对角小跑，两组对角 180° 反相
+            SetEmotionSafe("happy");
+            // A 组 = 左前(CH1)+右后(CH3)，B 组 = 右前(CH0)+左后(CH2)。
+            // 一组抬起向前摆时，另一组正着地向后蹬。
+            for (int s = 0; s < params.steps; ++s) {
+                // 相位 A：A 组向前，B 组向后蹬
+                target[0] = SERVO_NEUTRAL - a;  // 右前向后蹬
+                target[1] = SERVO_NEUTRAL - a;  // 左前向前
+                target[2] = SERVO_NEUTRAL + a;  // 左后向后蹬
+                target[3] = SERVO_NEUTRAL + a;  // 右后向前
+                MoveTo(target, TROT_BEAT_MS);
+                // 相位 B：B 组向前，A 组向后蹬
+                target[0] = SERVO_NEUTRAL + a;  // 右前向前
+                target[1] = SERVO_NEUTRAL + a;  // 左前向后蹬
+                target[2] = SERVO_NEUTRAL - a;  // 左后向前
+                target[3] = SERVO_NEUTRAL - a;  // 右后向后蹬
+                MoveTo(target, TROT_BEAT_MS);
+            }
+            for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
+            MoveTo(target, 300);
+            break;
+        }
+
+        case ACTION_BUNNY_HOP: {  // 兔子跳：前腿一组、后腿一组，前后交替
+            SetEmotionSafe("happy");
+            for (int s = 0; s < params.steps; ++s) {
+                // 相位 A：前腿向后蹬、后腿往前收
+                target[0] = SERVO_NEUTRAL - a;  // 右前向后蹬
+                target[1] = SERVO_NEUTRAL + a;  // 左前向后蹬
+                target[2] = SERVO_NEUTRAL - a;  // 左后往前收
+                target[3] = SERVO_NEUTRAL + a;  // 右后往前收
+                MoveTo(target, BUNNY_BEAT_MS);
+                // 相位 B：前腿往前收、后腿向后蹬
+                target[0] = SERVO_NEUTRAL + a;  // 右前往前收
+                target[1] = SERVO_NEUTRAL - a;  // 左前往前收
+                target[2] = SERVO_NEUTRAL + a;  // 左后向后蹬
+                target[3] = SERVO_NEUTRAL - a;  // 右后向后蹬
+                MoveTo(target, BUNNY_BEAT_MS);
+            }
+            for (int i = 0; i < 4; ++i) target[i] = SERVO_NEUTRAL;
+            MoveTo(target, 300);
+            break;
+        }
 
         case ACTION_WALK_BACKWARD:  // 后退：对角步态反相
             SetEmotionSafe("neutral");
@@ -347,10 +403,26 @@ void InitializeServoDog() {
                 });
 
     mcp.AddTool("self.dog.walk_forward",
-                "让机器狗前进/向前走。用户说前进、向前走、走路时调用。",
+                "让机器狗四拍步行前进（最稳最慢，一次抬一条腿）。用户说前进、向前走、走路、慢走时调用。",
                 PropertyList({Property("steps", kPropertyTypeInteger, 3, 1, 20)}),
                 [](const PropertyList& p) -> ReturnValue {
                     g_servo_dog->QueueAction(ACTION_WALK_FORWARD, p["steps"].value<int>(), 250, 40);
+                    return true;
+                });
+
+    mcp.AddTool("self.dog.trot",
+                "让机器狗对角小跑（两组对角腿交替，比走路快）。用户说小跑、跑起来、快走时调用。",
+                PropertyList({Property("steps", kPropertyTypeInteger, 4, 1, 20)}),
+                [](const PropertyList& p) -> ReturnValue {
+                    g_servo_dog->QueueAction(ACTION_TROT, p["steps"].value<int>(), 250, 40);
+                    return true;
+                });
+
+    mcp.AddTool("self.dog.bunny_hop",
+                "让机器狗兔子跳（两条前腿一组、两条后腿一组，前后交替蹦跳）。用户说兔子跳、蹦跳、跳一跳时调用。",
+                PropertyList({Property("steps", kPropertyTypeInteger, 4, 1, 20)}),
+                [](const PropertyList& p) -> ReturnValue {
+                    g_servo_dog->QueueAction(ACTION_BUNNY_HOP, p["steps"].value<int>(), 250, 40);
                     return true;
                 });
 
@@ -402,5 +474,5 @@ void InitializeServoDog() {
                     return true;
                 });
 
-    ESP_LOGI(TAG, "机器狗 MCP 工具注册完成（10 个动作）");
+    ESP_LOGI(TAG, "机器狗 MCP 工具注册完成（12 个动作）");
 }
