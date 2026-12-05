@@ -781,6 +781,18 @@ void AudioService::EnableDeviceAec(bool enable) {
 
 void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) { callbacks_ = callbacks; }
 
+void AudioService::KeepOutputAlive() {
+    // 闹钟响铃等"绕过播放队列直接写 codec"的场景调用：
+    // 1) 刷新空闲计时，避免 15s 后 CheckAndUpdateAudioPowerState 关掉功放；
+    // 2) 若功放已被关掉，重新拉起定时检查并 EnableOutput（与 PlaySound 一致）。
+    last_output_time_ = std::chrono::steady_clock::now();
+    if (codec_ != nullptr && !codec_->output_enabled()) {
+        esp_timer_stop(audio_power_timer_);
+        esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
+        codec_->EnableOutput(true);
+    }
+}
+
 void AudioService::PlaySound(const std::string_view& ogg) {
     if (!codec_->output_enabled()) {
         esp_timer_stop(audio_power_timer_);
