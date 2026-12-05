@@ -1,6 +1,7 @@
 #ifndef LCD_DISPLAY_H
 #define LCD_DISPLAY_H
 
+#include "big_eyes.h"
 #include "gif/lvgl_gif.h"
 #include "lvgl_display.h"
 
@@ -27,6 +28,8 @@ protected:
     lv_obj_t* emoji_label_ = nullptr;
     lv_obj_t* emoji_image_ = nullptr;
     std::unique_ptr<LvglGif> gif_controller_ = nullptr;
+    std::unique_ptr<BigEyes> big_eyes_ = nullptr;  // 彩色大眼睛表情
+    bool big_eyes_active_ = false;
     bool emotion_uses_image_ = false;
     lv_obj_t* emoji_box_ = nullptr;
     lv_obj_t* chat_message_label_ = nullptr;
