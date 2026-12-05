@@ -4,10 +4,14 @@
 #include <esp_timer.h>
 #include <sys/time.h>
 #include <time.h>
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <vector>
 
 #include "application.h"
+#include "board.h"
+#include "audio/audio_codec.h"
 #include "settings.h"
 #include "mcp_server.h"
 
@@ -227,28 +231,87 @@ void AlarmClock::OnTick() {
 }
 
 void AlarmClock::Trigger(const AlarmEntry& alarm, int index) {
-    char prompt[256];
     const char* label = alarm.label.empty() ? "闹钟" : alarm.label.c_str();
-    snprintf(prompt, sizeof(prompt),
-             "现在是北京时间 %d 点 %02d 分，你的「%s」时间到了。请用简短、自然、带一点提醒语气的中文播报一次，不要提问。",
+    ESP_LOGI(TAG, "闹钟触发 #%d：%02d:%02d「%s」，开始响铃", index,
              alarm.hour, alarm.minute, label);
-
-    ESP_LOGI(TAG, "闹钟触发 #%d: %s", index, prompt);
-
-    // 统一排队：主循环每秒都会调用 OnTick，紧跟其后的 FlushPendingAnnouncement
-    // 在确认 Idle 时同步补播。这样无论到点瞬间设备忙闲都不会丢，也避开
-    // WakeWordInvoke 在 Speaking/Listening 时只 abort 不播报的问题。
-    auto state = Application::GetInstance().GetDeviceState();
-    ESP_LOGI(TAG, "闹钟播报排队(到点时 state=%d)，等 Idle 补播", (int)state);
-    pending_prompt_ = std::string(prompt);
+    // 到点后本地持续响铃，直到用户语音指令停止（不再走 AI 一次性播报）。
+    StartRinging();
 }
 
 void AlarmClock::FlushPendingAnnouncement() {
+    // 保留接口兼容主循环调用；响铃方案下不再需要排队播报。
     if (pending_prompt_.empty()) return;
-    std::string prompt = std::move(pending_prompt_);
     pending_prompt_.clear();
-    ESP_LOGI(TAG, "补播排队的闹钟: %s", prompt.c_str());
-    Application::GetInstance().WakeWordInvoke(prompt);
+}
+
+// ---------------- 持续响铃（本地合成叮咚声，无需新增音频资源）----------------
+// 直接用 I2S 输出 PCM：880Hz/660Hz 交替，每个音 0.35s，带 15ms 淡入淡出防爆音。
+// 在本机 codec 输出采样率下生成，音量跟随系统输出音量（Write 内部处理）。
+void AlarmClock::RingTask(void* arg) {
+    auto* self = static_cast<AlarmClock*>(arg);
+    auto* codec = Board::GetInstance().GetAudioCodec();
+    if (codec == nullptr) {
+        ESP_LOGE(TAG, "响铃失败：无音频输出设备");
+        self->ringing_.store(false);
+        self->ring_task_ = nullptr;
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    const int rate = codec->output_sample_rate() > 0 ? codec->output_sample_rate() : 24000;
+    const int frames_per_chunk = rate / 50;  // 20ms 一块
+    const double phase_step_a = 2.0 * 3.141592653589793 * 880.0 / rate;  // 高音 叮
+    const double phase_step_b = 2.0 * 3.141592653589793 * 660.0 / rate;  // 低音 咚
+    const int frames_per_tone = rate * 35 / 100;  // 每个音 0.35s
+    const int fade_frames = rate * 15 / 1000;     // 15ms 淡入淡出
+
+    // 确保功放输出打开（MAX98357 SD 已接 3V3），并拉起电源保活定时器。
+    Application::GetInstance().GetAudioService().KeepOutputAlive();
+
+    std::vector<int16_t> pcm(frames_per_chunk);
+    int tone_pos = 0;
+    double phase = 0.0;
+    bool high_tone = true;
+    const int16_t peak = 9000;  // 约 -9dB，避免过响
+
+    ESP_LOGI(TAG, "响铃开始：%dHz/%dHz 交替，采样率 %d", 880, 660, rate);
+    while (self->ringing_.load()) {
+        const double step = high_tone ? phase_step_a : phase_step_b;
+        for (int i = 0; i < frames_per_chunk; ++i) {
+            double env = 1.0;
+            if (tone_pos < fade_frames) {
+                env = (double)tone_pos / fade_frames;
+            } else if (tone_pos > frames_per_tone - fade_frames) {
+                env = (double)(frames_per_tone - tone_pos) / fade_frames;
+            }
+            if (env < 0.0) env = 0.0;
+            pcm[i] = (int16_t)(sin(phase) * peak * env);
+            phase += step;
+            if (phase > 2.0 * 3.141592653589793) phase -= 2.0 * 3.141592653589793;
+            if (++tone_pos >= frames_per_tone) {
+                tone_pos = 0;
+                high_tone = !high_tone;
+            }
+        }
+        // 响铃期间输出任务不会自动播放，直接写 codec；写调用自带互斥保护
+        codec->OutputData(pcm);
+        // 刷新电源保活计时，避免 15s 空闲自动关闭功放切断铃声
+        Application::GetInstance().GetAudioService().KeepOutputAlive();
+    }
+    ESP_LOGI(TAG, "响铃停止");
+    self->ring_task_ = nullptr;
+    vTaskDelete(nullptr);
+}
+
+void AlarmClock::StartRinging() {
+    if (ringing_.load()) return;
+    ringing_.store(true);
+    xTaskCreate(RingTask, "alarm_ring", 4096, this, 4, &ring_task_);
+}
+
+void AlarmClock::StopRinging() {
+    if (!ringing_.exchange(false)) return;
+    // 让任务在下一个 20ms 块自行退出并清理句柄
 }
 
 int AlarmClock::SetAlarm(int index, int hour, int minute, int repeat_mask,
@@ -290,6 +353,54 @@ void AlarmClock::CancelAll() {
 }
 
 std::vector<AlarmEntry> AlarmClock::GetAlarms() const { return alarms_; }
+
+int AlarmClock::GetActiveAlarmSummary(int& next_hour, int& next_minute) const {
+    next_hour = -1;
+    next_minute = -1;
+
+    uint64_t now = const_cast<AlarmClock*>(this)->NowEpochSec();
+    if (now == 0) {
+        // 时间未同步，无法判断过期：保守起见不显示任何闹钟
+        return 0;
+    }
+    TmBeijing t = CivilFromEpoch(now);
+    int now_min = t.hour * 60 + t.min;
+
+    int active = 0;
+    int best_delta = -1;
+    for (const auto& a : alarms_) {
+        if (!a.enabled) continue;
+        int target_min = a.hour * 60 + a.minute;
+        int delta = -1;  // 距下一次触发的分钟数
+
+        if (a.repeat_mask == 0) {
+            // 单次闹钟：今天时间点已过（含当前分钟）即过期，不再计数/显示
+            if (target_min > now_min) {
+                delta = target_min - now_min;
+            }
+        } else {
+            // 重复闹钟：从今天起找下一个匹配的星期，今天若时间点已过则顺延
+            for (int d = 0; d < 7; ++d) {
+                int wday = (t.wday + d) % 7;
+                if ((a.repeat_mask & (1 << wday)) == 0) continue;
+                int cand = d * 1440 + target_min - now_min;
+                if (cand > 0) {
+                    delta = cand;
+                    break;
+                }
+            }
+        }
+
+        if (delta < 0) continue;  // 已过期，跳过
+        ++active;
+        if (best_delta < 0 || delta < best_delta) {
+            best_delta = delta;
+            next_hour = a.hour;
+            next_minute = a.minute;
+        }
+    }
+    return active;
+}
 
 void InitializeAlarmClock() {
     AlarmClock::GetInstance().Initialize();
@@ -356,6 +467,17 @@ void RegisterAlarmMcpTools() {
             return std::string(buf);
         });
 
+    // 停止正在响的闹钟铃声
+    mcp.AddTool("self.alarm.stop",
+        "停止正在响的闹钟铃声。用户说停止闹钟、关掉闹钟、别响了、安静时调用。"
+        "只停铃声，不删除已设置的闹钟。",
+        PropertyList(),
+        [](const PropertyList&) -> ReturnValue {
+            bool was = AlarmClock::GetInstance().IsRinging();
+            AlarmClock::GetInstance().StopRinging();
+            return std::string(was ? "闹钟铃声已停止" : "当前没有正在响的闹钟");
+        });
+
     // 列出所有闹钟
     mcp.AddTool("self.alarm.list",
         "查看所有闹钟。用户问我有哪些闹钟、定了几个闹钟、查看闹钟时调用。",
@@ -393,5 +515,5 @@ void RegisterAlarmMcpTools() {
             return std::string(buf);
         });
 
-    ESP_LOGI(TAG, "闹钟 MCP 工具注册完成（set/cancel/list/now）");
+    ESP_LOGI(TAG, "闹钟 MCP 工具注册完成（set/cancel/stop/list/now）");
 }
