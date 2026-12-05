@@ -64,10 +64,10 @@ private:
     int64_t  last_sync_uptime_us_ = 0; // 同步时的 esp_timer 值
     bool time_valid_ = false;
 
-    // 防止同一分钟重复触发
-    int last_trigger_day_ = -1;
-    int last_trigger_minute_ = -1;
-    int last_trigger_index_ = -1;
+    // 每个闹钟记录上次触发的绝对分钟数(now/60)，防止同一分钟重复触发。
+    // 按闹钟分别记录，避免多个闹钟同一时刻时互相覆盖。
+    int64_t last_fired_minute_[kMaxAlarms] = {};
+    static constexpr int64_t kNeverFired = -1;
 };
 
 void InitializeAlarmClock();
