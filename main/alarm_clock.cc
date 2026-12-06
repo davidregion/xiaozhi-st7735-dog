@@ -244,8 +244,10 @@ void AlarmClock::FlushPendingAnnouncement() {
     pending_prompt_.clear();
 }
 
-// ---------------- 持续响铃（本地合成叮咚声，无需新增音频资源）----------------
-// 直接用 I2S 输出 PCM：880Hz/660Hz 交替，每个音 0.35s，带 15ms 淡入淡出防爆音。
+// ---------------- 持续响铃（本地合成门铃"叮咚"，无需新增音频资源）----------------
+// 之前用 880Hz/660Hz 每 0.35s 不停交替，听感就是救护车警笛。
+// 现在改成门铃节奏：叮(C6) -> 咚(G5) -> 静音，循环。
+// 每个音用基频+泛音叠加、指数衰减包络（模拟敲击后的余音），开头 8ms 淡入防爆音。
 // 在本机 codec 输出采样率下生成，音量跟随系统输出音量（Write 内部处理）。
 void AlarmClock::RingTask(void* arg) {
     auto* self = static_cast<AlarmClock*>(arg);
@@ -260,37 +262,56 @@ void AlarmClock::RingTask(void* arg) {
 
     const int rate = codec->output_sample_rate() > 0 ? codec->output_sample_rate() : 24000;
     const int frames_per_chunk = rate / 50;  // 20ms 一块
-    const double phase_step_a = 2.0 * 3.141592653589793 * 880.0 / rate;  // 高音 叮
-    const double phase_step_b = 2.0 * 3.141592653589793 * 660.0 / rate;  // 低音 咚
-    const int frames_per_tone = rate * 35 / 100;  // 每个音 0.35s
-    const int fade_frames = rate * 15 / 1000;     // 15ms 淡入淡出
+    const double pi2 = 2.0 * 3.141592653589793;
+
+    // 一个门铃周期：叮 0.30s + 咚 0.45s + 静音 1.20s ≈ 1.95s
+    // 频率选 C6(1046.5Hz)/G5(784Hz)，是常见电子门铃的和谐音程，不像警笛。
+    struct Tone { double freq; int duration_ms; bool strike; };
+    static const Tone sequence[] = {
+        {1046.5, 300, true},   // 叮：高音，敲击衰减
+        {784.0,  450, true},   // 咚：低音，敲击衰减
+        {0.0,   1200, false},  // 静音停顿，拉开节奏感
+    };
+    constexpr int kSeqLen = (int)(sizeof(sequence) / sizeof(sequence[0]));
 
     // 确保功放输出打开（MAX98357 SD 已接 3V3），并拉起电源保活定时器。
     Application::GetInstance().GetAudioService().KeepOutputAlive();
 
     std::vector<int16_t> pcm(frames_per_chunk);
-    int tone_pos = 0;
-    double phase = 0.0;
-    bool high_tone = true;
-    const int16_t peak = 9000;  // 约 -9dB，避免过响
+    int seq_index = 0;       // 当前处于周期的哪个音
+    int tone_pos = 0;        // 当前音已经过的帧数
+    double phase = 0.0;      // 正弦相位
+    const int16_t peak = 8500;          // 约 -9.7dB，避免过响
+    const int fade_in = rate * 8 / 1000;  // 8ms 淡入
 
-    ESP_LOGI(TAG, "响铃开始：%dHz/%dHz 交替，采样率 %d", 880, 660, rate);
+    ESP_LOGI(TAG, "响铃开始：门铃叮咚(C6/G5)，采样率 %d", rate);
     while (self->ringing_.load()) {
-        const double step = high_tone ? phase_step_a : phase_step_b;
+        const Tone& tone = sequence[seq_index];
+        const int tone_frames = rate * tone.duration_ms / 1000;
         for (int i = 0; i < frames_per_chunk; ++i) {
-            double env = 1.0;
-            if (tone_pos < fade_frames) {
-                env = (double)tone_pos / fade_frames;
-            } else if (tone_pos > frames_per_tone - fade_frames) {
-                env = (double)(frames_per_tone - tone_pos) / fade_frames;
+            int16_t sample = 0;
+            if (tone.strike) {
+                // 指数衰减包络：敲击瞬间最响，随后自然衰减成余音
+                double decay = exp(-6.0 * (double)tone_pos / (double)tone_frames);
+                // 8ms 淡入防爆音
+                if (tone_pos < fade_in) {
+                    decay *= (double)tone_pos / fade_in;
+                }
+                // 基频 + 二次泛音(0.25) + 三次泛音(0.1)，更接近金属门铃音色
+                double s = sin(phase)
+                         + 0.25 * sin(phase * 2.0)
+                         + 0.10 * sin(phase * 3.0);
+                sample = (int16_t)(s * peak * decay / 1.35);  // 归一化防削波
+                phase += pi2 * tone.freq / rate;
+                if (phase > pi2) phase -= pi2;
             }
-            if (env < 0.0) env = 0.0;
-            pcm[i] = (int16_t)(sin(phase) * peak * env);
-            phase += step;
-            if (phase > 2.0 * 3.141592653589793) phase -= 2.0 * 3.141592653589793;
-            if (++tone_pos >= frames_per_tone) {
+            // 静音段 sample 保持 0
+            pcm[i] = sample;
+
+            if (++tone_pos >= tone_frames) {
                 tone_pos = 0;
-                high_tone = !high_tone;
+                phase = 0.0;
+                seq_index = (seq_index + 1) % kSeqLen;
             }
         }
         // 响铃期间输出任务不会自动播放，直接写 codec；写调用自带互斥保护
