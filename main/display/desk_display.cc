@@ -254,10 +254,12 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     }
 
     // 日期 + 星期：放到时钟上方（浅灰蓝，不再是白色标题）
+    // y=10 -> y=22：整体文字再往下；日期行高约 16px，底部到 y≈38，
+    // 时钟居中占 y=51~77，中间仍留 13px 空隙，不会重叠。
     date_label_ = lv_label_create(face_);
     lv_obj_set_style_text_color(date_label_, lv_color_hex(0xC8D4E8), 0);
     lv_label_set_text(date_label_, "----");
-    lv_obj_align(date_label_, LV_ALIGN_TOP_MID, 0, 10);
+    lv_obj_align(date_label_, LV_ALIGN_TOP_MID, 0, 22);
 
     // 天气：温度 + 天气 + 湿度（时钟下方，再往下一些）
     weather_label_ = lv_label_create(face_);
@@ -292,7 +294,14 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     alarm_label_ = lv_label_create(face_);
     lv_obj_set_style_text_color(alarm_label_, lv_color_hex(0xB0A8E0), 0);
     lv_label_set_text(alarm_label_, "");
-    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 30, -8);
+    // 闹钟文字缩小：LVGL 9 transform_scale_x/y 以 256=100%，192≈75%。
+    // 中文文本字体最小只有 14px、无更小符号可换，故用对象缩放。
+    // 这是静态小 label（每秒最多改一次文字），缩放渲染区域远小于局部刷新 buffer
+    // (width×20)，与 big_eyes 每帧重绘大面积导致的花屏场景不同，可安全使用。
+    lv_obj_set_style_transform_scale_x(alarm_label_, 192, 0);
+    lv_obj_set_style_transform_scale_y(alarm_label_, 192, 0);
+    // 缩放以对象中心收缩，左边会留出空隙，x 前移 4px 让文字继续紧跟 ⏰ 图标
+    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 26, -8);
 
     timer_ = lv_timer_create(TimerCb, 1000, this);
     Update();
