@@ -42,7 +42,8 @@ private:
     lv_obj_t* date_label_;
     lv_obj_t* weather_label_;
     lv_obj_t* alarm_icon_;      // ⏰ 图标（圆+指针自绘，不依赖 emoji 字体）
-    lv_obj_t* alarm_label_;
+    lv_obj_t* alarm_label_;     // 闹钟描述（"未设闹钟" / "N 个 · 最近"，小字）
+    lv_obj_t* alarm_time_label_;// 最近闹钟时间 HH:MM（单独放大、醒目色）
     int width_;
     int height_;
     bool visible_;
