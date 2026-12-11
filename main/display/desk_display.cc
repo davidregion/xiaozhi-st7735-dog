@@ -275,8 +275,8 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_obj_set_style_bg_opa(alarm_icon_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(alarm_icon_, lv_color_hex(0xFFC94A), 0);  // 金黄
     lv_obj_set_style_border_width(alarm_icon_, 2, 0);
-    // y 由 -8 改为 -2：贴底更紧，把闹钟行整体下移，与上方天气行(℃)拉开间距，避免叠字。
-    lv_obj_align(alarm_icon_, LV_ALIGN_BOTTOM_LEFT, 12, -2);
+    // y: -8 → -2 → +4：按上次幅度再下移 6px，与上方天气行(℃)进一步拉开间距。
+    lv_obj_align(alarm_icon_, LV_ALIGN_BOTTOM_LEFT, 12, 4);
     {  // 时针（向上）+ 分针（向右），拼出 ⏰ 的指针
         lv_obj_t* hour_hand = lv_obj_create(alarm_icon_);
         lv_obj_remove_style_all(hour_hand);
@@ -302,8 +302,8 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_obj_set_style_transform_scale_x(alarm_label_, 192, 0);
     lv_obj_set_style_transform_scale_y(alarm_label_, 192, 0);
     // 缩放以对象中心收缩，左边会留出空隙，x 前移 4px 让文字继续紧跟 ⏰ 图标。
-    // 与图标同步下移：y 由 -8 改为 -2，避免与上方天气行(℃)重叠。
-    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 26, -2);
+    // 与图标同步下移：y 由 -2 再改为 +4（再下移 6px，同上次幅度）。
+    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 26, 4);
 
     // 最近闹钟时间 HH:MM：单独放大、靠右下角固定位置。
     // 不设 transform_scale（用默认 100% 字体），相对描述文字的 75% 明显更大，
@@ -311,7 +311,8 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     alarm_time_label_ = lv_label_create(face_);
     lv_obj_set_style_text_color(alarm_time_label_, lv_color_hex(0xFFC94A), 0);  // 金黄醒目
     lv_label_set_text(alarm_time_label_, "");
-    lv_obj_align(alarm_time_label_, LV_ALIGN_BOTTOM_RIGHT, -8, -2);
+    // 与闹钟行同步下移：y 由 -2 改为 +4。
+    lv_obj_align(alarm_time_label_, LV_ALIGN_BOTTOM_RIGHT, -8, 4);
 
     timer_ = lv_timer_create(TimerCb, 1000, this);
     Update();
