@@ -275,7 +275,8 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_obj_set_style_bg_opa(alarm_icon_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(alarm_icon_, lv_color_hex(0xFFC94A), 0);  // 金黄
     lv_obj_set_style_border_width(alarm_icon_, 2, 0);
-    lv_obj_align(alarm_icon_, LV_ALIGN_BOTTOM_LEFT, 12, -8);
+    // y 由 -8 改为 -2：贴底更紧，把闹钟行整体下移，与上方天气行(℃)拉开间距，避免叠字。
+    lv_obj_align(alarm_icon_, LV_ALIGN_BOTTOM_LEFT, 12, -2);
     {  // 时针（向上）+ 分针（向右），拼出 ⏰ 的指针
         lv_obj_t* hour_hand = lv_obj_create(alarm_icon_);
         lv_obj_remove_style_all(hour_hand);
@@ -300,8 +301,17 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     // (width×20)，与 big_eyes 每帧重绘大面积导致的花屏场景不同，可安全使用。
     lv_obj_set_style_transform_scale_x(alarm_label_, 192, 0);
     lv_obj_set_style_transform_scale_y(alarm_label_, 192, 0);
-    // 缩放以对象中心收缩，左边会留出空隙，x 前移 4px 让文字继续紧跟 ⏰ 图标
-    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 26, -8);
+    // 缩放以对象中心收缩，左边会留出空隙，x 前移 4px 让文字继续紧跟 ⏰ 图标。
+    // 与图标同步下移：y 由 -8 改为 -2，避免与上方天气行(℃)重叠。
+    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 26, -2);
+
+    // 最近闹钟时间 HH:MM：单独放大、靠右下角固定位置。
+    // 不设 transform_scale（用默认 100% 字体），相对描述文字的 75% 明显更大，
+    // 且不会放大渲染区域——draw buffer 仅 width×20，放大变换有花屏风险。
+    alarm_time_label_ = lv_label_create(face_);
+    lv_obj_set_style_text_color(alarm_time_label_, lv_color_hex(0xFFC94A), 0);  // 金黄醒目
+    lv_label_set_text(alarm_time_label_, "");
+    lv_obj_align(alarm_time_label_, LV_ALIGN_BOTTOM_RIGHT, -8, -2);
 
     timer_ = lv_timer_create(TimerCb, 1000, this);
     Update();
@@ -388,15 +398,22 @@ void DeskDisplay::Update() {
     lv_label_set_text(weather_label_, weather_buf);
 
     // 闹钟状态：只统计/显示"未过期"的闹钟，过期的一次性闹钟不再计数。
-    char alarm_buf[64];
+    // 描述文字（小字）与时间（大字）拆成两个 label，时间靠右且字号更大更醒目。
+    char alarm_buf[32];
+    char time_buf[16];
     int next_h = -1, next_m = -1;
     int active = AlarmClock::GetInstance().GetActiveAlarmSummary(next_h, next_m);
     if (active > 0 && next_h >= 0) {
-        snprintf(alarm_buf, sizeof(alarm_buf), "%d 个 · 最近 %02d:%02d", active, next_h, next_m);
+        snprintf(alarm_buf, sizeof(alarm_buf), "%d 个 · 最近", active);
+        snprintf(time_buf, sizeof(time_buf), "%02d:%02d", next_h, next_m);
         lv_obj_remove_flag(alarm_icon_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(alarm_time_label_, LV_OBJ_FLAG_HIDDEN);
     } else {
         snprintf(alarm_buf, sizeof(alarm_buf), "未设闹钟");
+        time_buf[0] = '\0';
         lv_obj_add_flag(alarm_icon_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(alarm_time_label_, LV_OBJ_FLAG_HIDDEN);
     }
     lv_label_set_text(alarm_label_, alarm_buf);
+    lv_label_set_text(alarm_time_label_, time_buf);
 }
