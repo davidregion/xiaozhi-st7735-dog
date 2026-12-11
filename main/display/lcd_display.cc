@@ -402,10 +402,8 @@ void LcdDisplay::ActivateEyes() {
     big_eyes_active_ = true;
     if (big_eyes_) big_eyes_->SetVisible(true);
     if (desk_display_) desk_display_->SetVisible(false);
-    // 对话/表情时恢复状态栏（桌显模式下它们隐藏，见 ActivateDesk）。
-    // top_bar_ 带 50% 背景色，是桌显顶部白色标题栏的来源，也必须一起恢复。
+    // 对话/表情时恢复状态栏文字（桌显模式下它是隐藏的，见 ActivateDesk）。
     if (status_bar_) lv_obj_remove_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
-    if (top_bar_) lv_obj_remove_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
     MarkDisplayActivity();
 }
 
@@ -414,11 +412,9 @@ void LcdDisplay::ActivateDesk() {
     big_eyes_active_ = false;
     if (desk_display_) desk_display_->SetVisible(true);
     if (big_eyes_) big_eyes_->SetVisible(false);
-    // status_bar_ 与 top_bar_ 都在桌显之后创建、层级更高：status_bar_ 的白色
-    // status_label_ 会盖住桌显文字，top_bar_ 的 50% 背景条就是顶部白色标题栏。
-    // 桌显模式下两者一起隐藏，切回表情/对话时由 ActivateEyes() 恢复。
+    // status_bar_ 在桌显之后创建、层级更高，其白色 status_label_ 会盖住
+    // 桌显顶部的蓝色时间。桌显模式下隐藏整个状态栏，切回表情时再恢复。
     if (status_bar_) lv_obj_add_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
-    if (top_bar_) lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
     // 清掉字幕条，避免对话残留显示在桌显上。
     if (chat_message_label_ != nullptr) lv_label_set_text(chat_message_label_, "");
     if (bottom_bar_ != nullptr) lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
@@ -1184,11 +1180,9 @@ void LcdDisplay::SetupUI() {
     lv_obj_center(low_battery_label_);
     lv_obj_add_flag(low_battery_popup_, LV_OBJ_FLAG_HIDDEN);
 
-    // 开机默认进桌显：status_bar_ 白色文字与 top_bar_ 的 50% 背景条层级都高于
-    // 桌显，会盖住时间文字并形成顶部白色标题栏。这里一起隐藏，
-    // 进入对话/表情时由 ActivateEyes() 恢复。
+    // 开机默认进桌显：状态栏白色文字层级高于桌显、会盖住蓝色时间，
+    // 这里先隐藏，进入对话/表情时由 ActivateEyes() 恢复。
     if (status_bar_) lv_obj_add_flag(status_bar_, LV_OBJ_FLAG_HIDDEN);
-    if (top_bar_) lv_obj_add_flag(top_bar_, LV_OBJ_FLAG_HIDDEN);
 }
 
 void LcdDisplay::SetPreviewImage(std::unique_ptr<LvglImage> image) {
