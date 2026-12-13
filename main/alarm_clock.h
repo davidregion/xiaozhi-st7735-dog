@@ -53,9 +53,11 @@ public:
     void CancelAll();
     std::vector<AlarmEntry> GetAlarms() const;
 
-    // 统计"未过期"的闹钟数量，并取其中最近一次的时间（用于桌显）。
-    // 单次闹钟若今天时间点已过则视为过期；重复闹钟按 repeat_mask 推算下一个有效日。
-    // 返回未过期数量；next_hour/next_minute 为最近一次（无有效闹钟时置 -1）。
+    // 统计"有效"的闹钟数量，并取其中最近一次的时间（用于桌显）。
+    // 所有 enabled 的闹钟都有效；时间点今天已过的会顺延到明天作为"下一个该时刻"
+    // （单次与重复均如此），确保晚上设的明早闹钟也能正常显示。
+    // 响过一次后由 OnTick 置 enabled=false，才不再统计。
+    // 返回有效数量；next_hour/next_minute 为最近一次（无有效闹钟时置 -1）。
     int GetActiveAlarmSummary(int& next_hour, int& next_minute) const;
 
     // 北京时间（UTC+8）分解
