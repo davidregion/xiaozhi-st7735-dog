@@ -275,8 +275,11 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_obj_set_style_bg_opa(alarm_icon_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(alarm_icon_, lv_color_hex(0xFFC94A), 0);  // 金黄
     lv_obj_set_style_border_width(alarm_icon_, 2, 0);
-    // y: -8 → -2 → +4：按上次幅度再下移 6px，与上方天气行(℃)进一步拉开间距。
-    lv_obj_align(alarm_icon_, LV_ALIGN_BOTTOM_LEFT, 12, 4);
+    // y: -8 → -2 → +4 → +7：+4 是整行下移；再 +3 是为与缩放后的文字中心对齐。
+    // alarm_label_ 有 transform_scale 192(75%)，缩放以对象中心为轴、不改变布局框，
+    // 其视觉中心距底约 13px；图标高 12px、y=4 时中心距底仅 10px，故图标偏低约 3px
+    // 看起来"掉下去"。这里把图标上移 3px 使两者中心齐平。
+    lv_obj_align(alarm_icon_, LV_ALIGN_BOTTOM_LEFT, 12, 7);
     {  // 时针（向上）+ 分针（向右），拼出 ⏰ 的指针
         lv_obj_t* hour_hand = lv_obj_create(alarm_icon_);
         lv_obj_remove_style_all(hour_hand);
@@ -305,14 +308,18 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     // 与图标同步下移：y 由 -2 再改为 +4（再下移 6px，同上次幅度）。
     lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 26, 4);
 
-    // 最近闹钟时间 HH:MM：单独放大、靠右下角固定位置。
-    // 不设 transform_scale（用默认 100% 字体），相对描述文字的 75% 明显更大，
-    // 且不会放大渲染区域——draw buffer 仅 width×20，放大变换有花屏风险。
+    // 最近闹钟时间 HH:MM：与描述文字统一为 75% 缩放，避免"最近"与"07:15"大小不一致。
+    // transform_scale_x/y 以 256=100%，192≈75%，与 alarm_label_ 完全一致。
+    // 同为静态小 label（每秒最多改一次文字），缩放渲染区域远小于局部刷新
+    // buffer(width×20)，可安全使用。
     alarm_time_label_ = lv_label_create(face_);
     lv_obj_set_style_text_color(alarm_time_label_, lv_color_hex(0xFFC94A), 0);  // 金黄醒目
     lv_label_set_text(alarm_time_label_, "");
-    // 与闹钟行同步下移：y 由 -2 改为 +4。
-    lv_obj_align(alarm_time_label_, LV_ALIGN_BOTTOM_RIGHT, -8, 4);
+    lv_obj_set_style_transform_scale_x(alarm_time_label_, 192, 0);
+    lv_obj_set_style_transform_scale_y(alarm_time_label_, 192, 0);
+    // 缩放以中心收缩、右边会留空隙，x 由 -8 调到 -4 让时间重新贴近右边缘。
+    // y 保持 +4：缩放以中心为轴，垂直视觉中心不变，与描述文字同一水平线。
+    lv_obj_align(alarm_time_label_, LV_ALIGN_BOTTOM_RIGHT, -4, 4);
 
     timer_ = lv_timer_create(TimerCb, 1000, this);
     Update();
