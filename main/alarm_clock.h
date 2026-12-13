@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -75,6 +76,9 @@ private:
     bool IsTimeValid() const;
     void Trigger(const AlarmEntry& alarm, int index);
 
+    // 闹钟由 MCP/语音线程写(SetAlarm/Cancel)、桌显 LVGL 线程与 OnTick 主线程读，
+    // 必须加锁保护，避免 vector 扩容/赋值时被并发读到半更新状态。
+    mutable std::recursive_mutex alarms_mutex_;
     std::vector<AlarmEntry> alarms_;
     uint64_t last_sync_epoch_ = 0;   // 最后同步的 Unix 时间戳(秒)
     int64_t  last_sync_uptime_us_ = 0; // 同步时的 esp_timer 值
