@@ -417,6 +417,11 @@ int AlarmClock::GetActiveAlarmSummary(int& next_hour, int& next_minute) const {
     }
     TmBeijing t = CivilFromEpoch(now);
     int now_min = t.hour * 60 + t.min;
+    // 诊断日志：桌显每秒调用，这里只在 Level>=Debug 时才实际输出，
+    // 排障时把日志级别调到 Debug 即可看到"读回几个闹钟 / 现在几点 / 每个闹钟的判定"，
+    // 不必再靠现象反推。返回前统一打一次汇总。
+    ESP_LOGD(TAG, "闹钟摘要: now=%llu 现在=%02d:%02d N=%d",
+             (unsigned long long)now, t.hour, t.min, enabled_count);
 
     int active = 0;
     int best_delta = -1;
@@ -426,10 +431,14 @@ int AlarmClock::GetActiveAlarmSummary(int& next_hour, int& next_minute) const {
         int delta = -1;  // 距下一次触发的分钟数
 
         if (a.repeat_mask == 0) {
-            // 单次闹钟：今天时间点已过（含当前分钟）即过期，不再计数/显示
-            if (target_min > now_min) {
-                delta = target_min - now_min;
-            }
+            // 单次闹钟：时间点已过不代表过期——最常见场景就是"晚上设明早闹钟"。
+            // 若今天时间点已过（含当前分钟），顺延到明天（+1440 分钟）作为"下一个该时刻"，
+            // 保证设置后立刻显示、明早到点仍会触发。
+            // 真正的"响过一次后消失"由 OnTick 触发后置 enabled=false 保证，
+            // 不能用时间点比较来判断过期，否则晚上设的闹钟会被误判而显示"未设闹钟"。
+            int cand = target_min - now_min;
+            if (cand <= 0) cand += 1440;
+            delta = cand;
         } else {
             // 重复闹钟：从今天起找下一个匹配的星期，今天若时间点已过则顺延
             for (int d = 0; d < 7; ++d) {
@@ -443,6 +452,8 @@ int AlarmClock::GetActiveAlarmSummary(int& next_hour, int& next_minute) const {
             }
         }
 
+        ESP_LOGD(TAG, "  闹钟#%d %02d:%02d repeat=%d 下次=%d分钟",
+                 (int)(&a - &alarms_[0]), a.hour, a.minute, a.repeat_mask, delta);
         if (delta < 0) continue;  // 已过期，跳过
         ++active;
         if (best_delta < 0 || delta < best_delta) {
@@ -452,8 +463,9 @@ int AlarmClock::GetActiveAlarmSummary(int& next_hour, int& next_minute) const {
         }
     }
 
-    // 注意：时间有效时保持原逻辑——被判定"今天已过期"的单次闹钟不计数、
-    // 不显示（这是既定需求，不能兜底显示，否则过点后仍留在桌显上）。
+    // 所有 enabled 的闹钟都计入 active；时间点已过的会顺延到明天，
+    // 真正的"响过一次后消失"由 OnTick 触发后置 enabled=false 保证。
+    ESP_LOGD(TAG, "闹钟摘要结果: active=%d next=%02d:%02d", active, next_hour, next_minute);
     return active;
 }
 
