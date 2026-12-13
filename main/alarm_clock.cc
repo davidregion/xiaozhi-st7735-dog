@@ -116,6 +116,7 @@ void AlarmClock::Initialize() {
 }
 
 void AlarmClock::Load() {
+    std::lock_guard<std::recursive_mutex> lock(alarms_mutex_);
     Settings s("alarm_clock", false);
     int count = s.GetInt("n", 0);
     if (count < 0) count = 0;
@@ -145,6 +146,7 @@ void AlarmClock::Load() {
 }
 
 void AlarmClock::Save() {
+    std::lock_guard<std::recursive_mutex> lock(alarms_mutex_);
     Settings s("alarm_clock", true);
     s.SetInt("n", (int32_t)alarms_.size());
     for (int i = 0; i < (int)alarms_.size(); ++i) {
@@ -198,6 +200,7 @@ void AlarmClock::BreakdownBeijing(uint64_t epoch, int& hour, int& minute, int& w
 }
 
 void AlarmClock::OnTick() {
+    std::lock_guard<std::recursive_mutex> lock(alarms_mutex_);
     uint64_t now = NowEpochSec();
     if (now == 0) return;
 
@@ -337,6 +340,7 @@ void AlarmClock::StopRinging() {
 
 int AlarmClock::SetAlarm(int index, int hour, int minute, int repeat_mask,
                          const std::string& label) {
+    std::lock_guard<std::recursive_mutex> lock(alarms_mutex_);
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return -1;
     if (repeat_mask < 0 || repeat_mask > 127) return -1;
     if (index < 0) index = (int)alarms_.size();
@@ -362,6 +366,7 @@ int AlarmClock::SetAlarm(int index, int hour, int minute, int repeat_mask,
 }
 
 bool AlarmClock::CancelAlarm(int index) {
+    std::lock_guard<std::recursive_mutex> lock(alarms_mutex_);
     if (index < 0 || index >= (int)alarms_.size()) return false;
     alarms_[index].enabled = false;
     Save();
@@ -369,20 +374,46 @@ bool AlarmClock::CancelAlarm(int index) {
 }
 
 void AlarmClock::CancelAll() {
+    std::lock_guard<std::recursive_mutex> lock(alarms_mutex_);
     for (auto& a : alarms_) a.enabled = false;
     Save();
 }
 
-std::vector<AlarmEntry> AlarmClock::GetAlarms() const { return alarms_; }
+std::vector<AlarmEntry> AlarmClock::GetAlarms() const {
+    std::lock_guard<std::recursive_mutex> lock(alarms_mutex_);
+    return alarms_;
+}
 
 int AlarmClock::GetActiveAlarmSummary(int& next_hour, int& next_minute) const {
     next_hour = -1;
     next_minute = -1;
 
+    // 桌显(LVGL 线程)与闹钟设置(MCP 线程)并发访问 alarms_，全程加锁。
+    std::lock_guard<std::recursive_mutex> lock(alarms_mutex_);
+
+    // 先统计已启用闹钟，并找出时刻最早的一个作为兜底显示。
+    int enabled_count = 0;
+    int earliest_h = -1, earliest_m = -1;
+    for (const auto& a : alarms_) {
+        if (!a.enabled) continue;
+        ++enabled_count;
+        int target = a.hour * 60 + a.minute;
+        if (earliest_h < 0 || target < earliest_h * 60 + earliest_m) {
+            earliest_h = a.hour;
+            earliest_m = a.minute;
+        }
+    }
+    if (enabled_count == 0) return 0;
+
     uint64_t now = const_cast<AlarmClock*>(this)->NowEpochSec();
     if (now == 0) {
-        // 时间未同步，无法判断过期：保守起见不显示任何闹钟
-        return 0;
+        // 时间尚未同步，无法判断哪些闹钟"今天已过期"。
+        // 不能再返回 0 —— 否则刚设好的闹钟在桌显上显示"未设闹钟"，
+        // 要等重启后 Initialize() 从 NVS 恢复 last_sync 才正常。
+        // 改为照常显示：取时刻最早的一个，数量用已启用总数。
+        next_hour = earliest_h;
+        next_minute = earliest_m;
+        return enabled_count;
     }
     TmBeijing t = CivilFromEpoch(now);
     int now_min = t.hour * 60 + t.min;
@@ -420,6 +451,9 @@ int AlarmClock::GetActiveAlarmSummary(int& next_hour, int& next_minute) const {
             next_minute = a.minute;
         }
     }
+
+    // 注意：时间有效时保持原逻辑——被判定"今天已过期"的单次闹钟不计数、
+    // 不显示（这是既定需求，不能兜底显示，否则过点后仍留在桌显上）。
     return active;
 }
 
