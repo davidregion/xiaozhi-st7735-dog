@@ -319,10 +319,11 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_label_set_text(alarm_time_label_, "");
     lv_obj_set_style_transform_scale_x(alarm_time_label_, 192, 0);
     lv_obj_set_style_transform_scale_y(alarm_time_label_, 192, 0);
-    // 时间紧跟描述文字：改为相对 alarm_label_ 右对齐，留 3px 间距，
-    // 不再贴屏幕右端，消除"最近 07:15"之间过大的空隙。
-    // 两个 label 同为 75% 缩放、垂直中心一致，OUT_RIGHT_MID 的 y=0 即水平对齐。
-    lv_obj_align_to(alarm_time_label_, alarm_label_, LV_ALIGN_OUT_RIGHT_MID, 3, 0);
+    // 时间紧跟描述文字：相对 alarm_label_ 右对齐，x=-2px。
+    // 两个 label 同为 75% 缩放、各自以中心收缩约 12.5%，会额外留约 12px 视觉间隙，
+    // 所以 x 用负值把布局框略微重叠抵消掉，最终"最近"与时间的视觉间距约一个字。
+    // OUT_RIGHT_MID 的 y=0 使两者垂直中心一致、同一水平线。
+    lv_obj_align_to(alarm_time_label_, alarm_label_, LV_ALIGN_OUT_RIGHT_MID, -2, 0);
 
     timer_ = lv_timer_create(TimerCb, 1000, this);
     Update();
@@ -434,5 +435,5 @@ void DeskDisplay::Update() {
     // "N 个 · 最近"(宽约 40px)后就被压在字上造成重合。
     // 因此每次设置完文字后按当前实际宽度重新对齐：图标贴文字左缘、时间贴右缘。
     lv_obj_align_to(alarm_icon_, alarm_label_, LV_ALIGN_OUT_LEFT_MID, -6, -2);
-    lv_obj_align_to(alarm_time_label_, alarm_label_, LV_ALIGN_OUT_RIGHT_MID, 3, 0);
+    lv_obj_align_to(alarm_time_label_, alarm_label_, LV_ALIGN_OUT_RIGHT_MID, -2, 0);
 }
