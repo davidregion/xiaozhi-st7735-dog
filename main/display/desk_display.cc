@@ -275,11 +275,8 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_obj_set_style_bg_opa(alarm_icon_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(alarm_icon_, lv_color_hex(0xFFC94A), 0);  // 金黄
     lv_obj_set_style_border_width(alarm_icon_, 2, 0);
-    // y: -8 → -2 → +4 → +7：+4 是整行下移；再 +3 是为与缩放后的文字中心对齐。
-    // alarm_label_ 有 transform_scale 192(75%)，缩放以对象中心为轴、不改变布局框，
-    // 其视觉中心距底约 13px；图标高 12px、y=4 时中心距底仅 10px，故图标偏低约 3px
-    // 看起来"掉下去"。这里把图标上移 3px 使两者中心齐平。
-    lv_obj_align(alarm_icon_, LV_ALIGN_BOTTOM_LEFT, 12, 7);
+    // 图标的对齐放到 alarm_label_ 创建之后，用相对文字的垂直居中对齐，
+    // 圆点中心与文字中心齐平后再上移 2px（见 alarm_label_ 创建处的 lv_obj_align_to）。
     {  // 时针（向上）+ 分针（向右），拼出 ⏰ 的指针
         lv_obj_t* hour_hand = lv_obj_create(alarm_icon_);
         lv_obj_remove_style_all(hour_hand);
@@ -304,9 +301,14 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     // (width×20)，与 big_eyes 每帧重绘大面积导致的花屏场景不同，可安全使用。
     lv_obj_set_style_transform_scale_x(alarm_label_, 192, 0);
     lv_obj_set_style_transform_scale_y(alarm_label_, 192, 0);
-    // 缩放以对象中心收缩，左边会留出空隙，x 前移 4px 让文字继续紧跟 ⏰ 图标。
-    // 与图标同步下移：y 由 -2 再改为 +4（再下移 6px，同上次幅度）。
-    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 26, 4);
+    // x: 26 → 32，与 ⏰ 图标(中心 x=12+6=18)再拉开约 6px，避免图标贴字太紧。
+    // y 保持 +4：与图标中心、时间 label 同一水平线。
+    lv_obj_align(alarm_label_, LV_ALIGN_BOTTOM_LEFT, 32, 4);
+    // ⏰ 图标：相对文字垂直居中(OUT_LEFT_MID)后再上移 2px。
+    // 之前用硬编码 BOTTOM_LEFT y=7 想上移，但 LVGL 中 y 增大是往下，反而更低；
+    // 改用相对文字的 MID 对齐，中心天然齐平，再减 2px 实现"再往上一点"。
+    // x=-6：图标右缘与文字左缘留 6px 间距。
+    lv_obj_align_to(alarm_icon_, alarm_label_, LV_ALIGN_OUT_LEFT_MID, -6, -2);
 
     // 最近闹钟时间 HH:MM：与描述文字统一为 75% 缩放，避免"最近"与"07:15"大小不一致。
     // transform_scale_x/y 以 256=100%，192≈75%，与 alarm_label_ 完全一致。
@@ -317,9 +319,10 @@ DeskDisplay::DeskDisplay(lv_obj_t* parent, int width, int height, const lv_font_
     lv_label_set_text(alarm_time_label_, "");
     lv_obj_set_style_transform_scale_x(alarm_time_label_, 192, 0);
     lv_obj_set_style_transform_scale_y(alarm_time_label_, 192, 0);
-    // 缩放以中心收缩、右边会留空隙，x 由 -8 调到 -4 让时间重新贴近右边缘。
-    // y 保持 +4：缩放以中心为轴，垂直视觉中心不变，与描述文字同一水平线。
-    lv_obj_align(alarm_time_label_, LV_ALIGN_BOTTOM_RIGHT, -4, 4);
+    // 时间紧跟描述文字：改为相对 alarm_label_ 右对齐，留 3px 间距，
+    // 不再贴屏幕右端，消除"最近 07:15"之间过大的空隙。
+    // 两个 label 同为 75% 缩放、垂直中心一致，OUT_RIGHT_MID 的 y=0 即水平对齐。
+    lv_obj_align_to(alarm_time_label_, alarm_label_, LV_ALIGN_OUT_RIGHT_MID, 3, 0);
 
     timer_ = lv_timer_create(TimerCb, 1000, this);
     Update();
