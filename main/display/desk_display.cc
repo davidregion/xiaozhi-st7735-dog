@@ -427,4 +427,12 @@ void DeskDisplay::Update() {
     }
     lv_label_set_text(alarm_label_, alarm_buf);
     lv_label_set_text(alarm_time_label_, time_buf);
+
+    // lv_obj_align_to 是"静态快照式"对齐：只在调用那一刻按 alarm_label_ 当时的
+    // 宽度定位，之后参照物文字变化不会自动跟随。alarm_label_ 创建时是空文字
+    // (宽度≈0)，若只在那里对齐一次，时间 label 会停在 x≈35，等文字变成
+    // "N 个 · 最近"(宽约 40px)后就被压在字上造成重合。
+    // 因此每次设置完文字后按当前实际宽度重新对齐：图标贴文字左缘、时间贴右缘。
+    lv_obj_align_to(alarm_icon_, alarm_label_, LV_ALIGN_OUT_LEFT_MID, -6, -2);
+    lv_obj_align_to(alarm_time_label_, alarm_label_, LV_ALIGN_OUT_RIGHT_MID, 3, 0);
 }
